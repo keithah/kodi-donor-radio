@@ -83,6 +83,11 @@ def server():
                                         b'Transfer-Encoding: chunked\r\n\r\nhello')
                 self.close_connection = True
                 return
+            if self.path == '/dup-location':
+                self.connection.sendall(b'HTTP/1.1 302 Found\r\nLocation: /a\r\n'
+                                        b'Location: /b\r\nContent-Length: 0\r\n\r\n')
+                self.close_connection = True
+                return
             if self.path == '/deadline-trickle':
                 self.send_response(200)
                 self.send_header('Content-Length', '100')
@@ -632,7 +637,7 @@ def test_redirect_with_out_of_range_port_is_http_error(server):
     assert [request[0] for request in server[1]] == ['/redirect-bad-port']
 
 
-@pytest.mark.parametrize('path', ['/dup-content-length', '/dup-transfer-encoding'])
+@pytest.mark.parametrize('path', ['/dup-content-length', '/dup-transfer-encoding', '/dup-location'])
 def test_conflicting_duplicate_framing_headers_are_rejected(server, path):
     from http_client import HttpClient, HttpError
     client, origin = local_client(server[0])

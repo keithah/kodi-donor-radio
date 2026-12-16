@@ -1640,12 +1640,19 @@ class RelayPlayer(xbmc.Player):
             # handoff, and the selection is rechecked under the arbiter lock
             # at the moment of play.
             if self.arbiter is not None:
+                played = []
+                def _play_chained():
+                    played.append(True)
+                    self.play(follow, item)
                 try:
                     started = self.arbiter.start_if_available(
                         lambda: self.manager.selection_count() == self._network_generation,
-                        lambda: self.play(follow, item))
+                        _play_chained)
                 except OSError:
-                    started = None  # Arbiter lock file trouble drops the chain, never the service.
+                    # Arbiter lock file trouble drops the chain, never the
+                    # service — unless play() already ran, in which case the
+                    # creative is on air and must not be finished as switched.
+                    started = 'played' if played else None
                 if started is None:
                     pending = self.network_ads.token_for(follow)
                     if pending is not None:

@@ -580,7 +580,7 @@ class NetworkAdService:
 
     def _fire_errors(self, urls, code, token='', station=''):
         headers = self._headers()
-        for url in urls:
+        for url in tuple(dict.fromkeys(urls))[:_MAX_URLS_PER_EVENT]:
             self._beacons.send({'token': token, 'station': station, 'event': 'error', 'code': code},
                                expand_macros(url, error_code=code), headers)
 
@@ -634,10 +634,10 @@ class NetworkAdService:
                 if not looks_like_mp3(data):
                     raise NetworkAdError(403, 'Creative is not MP3')
                 if prepared_bytes + len(data) > _MAX_RETAINED_BYTES:
-                    # Pod truncated at the retained-bytes budget; say so in
-                    # diagnostics and fire this creative's error URLs.
+                    # Pod truncated at the retained-bytes budget: a local
+                    # policy decision after a successful download, so it is
+                    # a diagnostic only — no VAST error beacon for it.
                     self._emit({'event': 'creative_error', 'station': station.uuid, 'code': 403})
-                    self._fire_errors(ad.error_urls, 403, station=station.uuid)
                     break
             except Cancelled:
                 raise

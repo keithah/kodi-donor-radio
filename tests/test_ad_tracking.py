@@ -566,3 +566,23 @@ def test_first_normal_rate_after_non_normal_sample_cannot_backfill():
     for tick in range(2, 5):
         instance.observe(view, sample(tick * .25, .5 + tick * .25))
     assert [event for _, event, _ in queued] == ['impression', 'start']
+
+
+def test_observe_interrupt_finish_are_serialized_across_threads():
+    instance, _, queued = tracker()
+    view = presentation()
+    errors = []
+    def hammer():
+        try:
+            for tick in range(50):
+                instance.observe(view, sample(tick * .01, 10 + tick * .01))
+                instance.interrupt()
+        except BaseException as error:  # noqa: BLE001 - asserted empty below
+            errors.append(error)
+    threads = [threading.Thread(target=hammer) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    instance.finish('cancelled')
+    assert not any(thread.is_alive() for thread in threads) and errors == []

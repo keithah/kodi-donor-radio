@@ -906,7 +906,7 @@ def test_pod_truncation_at_byte_budget_reports_and_fires_error(monkeypatch):
     items = svc.prepare(STATION, threading.Event())
     assert len(items) == 1
     assert any(e.details.get('event') == 'creative_error' for e in events)
-    assert 'https://t.example/err?c=403&a=b' in beacons(svc, client)
+    assert 'https://t.example/err?c=403&a=b' not in beacons(svc, client)
     svc.close()
 
 
