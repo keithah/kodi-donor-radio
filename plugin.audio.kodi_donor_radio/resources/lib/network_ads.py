@@ -584,7 +584,7 @@ class NetworkAdService:
 
     def _fire_errors(self, urls, code, token='', station=''):
         headers = self._headers()
-        for url in tuple(dict.fromkeys(urls))[:_MAX_URLS_PER_EVENT]:
+        for url in tuple(dict.fromkeys(urls))[-_MAX_URLS_PER_EVENT:]:
             self._beacons.send({'token': token, 'station': station, 'event': 'error', 'code': code},
                                expand_macros(url, error_code=code), headers)
 

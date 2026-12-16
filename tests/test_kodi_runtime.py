@@ -845,6 +845,7 @@ def test_network_speed_change_taints_the_creative(kodi):
     player.playing=True; player.file=base+'a'*48+'.mp3'; player.onAVStarted()
     player.onPlayBackSpeedChanged(2); assert seeks==['a'*48]
     player.onPlayBackSpeedChanged(1); assert seeks==['a'*48]
+    player.onPlayBackSpeedChanged(0); assert seeks==['a'*48]  # Pause report, not a speed change.
     player.onPlayBackSpeedChanged('loud'); assert seeks==['a'*48, 'a'*48]
 
 

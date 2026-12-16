@@ -1781,8 +1781,10 @@ class RelayPlayer(xbmc.Player):
         if self.network_ads is not None and self.network_token is not None:
             # Sped-up playback is not evidence: taint the network creative
             # exactly like a seek, or 2x earns quartiles and complete.
+            # Speed 0 is Kodi's pause report, not a speed change.
             try:
-                untrusted = float(speed) != 1
+                speed_value = float(speed)
+                untrusted = speed_value not in (0, 1)
             except (TypeError, ValueError, OverflowError):
                 untrusted = True
             if untrusted:
