@@ -6,7 +6,7 @@ import hmac
 import json
 import re
 import secrets
-import select
+import selectors
 import socket
 from socketserver import TCPServer, ThreadingMixIn
 import threading
@@ -33,6 +33,29 @@ _CONTINUATION = re.compile(r'^/continuations/([a-f0-9]{32})$')
 _RANGE = re.compile(r'^bytes=(\d{0,12})-(\d{0,12})$', re.IGNORECASE)
 _AD_RELOAD_INTERVAL = .5
 _MAX_COMPOSITION_RELOAD_FAILURES = 3
+
+
+def _client_gone(connection):
+    """True when the peer half-closed; False for readable data or unknown.
+
+    selectors-based (no FD_SETSIZE limit); an indeterminate check is never
+    treated as abandonment.
+    """
+    try:
+        selector = selectors.DefaultSelector()
+        try:
+            selector.register(connection, selectors.EVENT_READ)
+            ready = selector.select(0)
+        finally:
+            selector.close()
+    except (OSError, ValueError):
+        return False
+    if not ready:
+        return False
+    try:
+        return not connection.recv(1, socket.MSG_PEEK)
+    except OSError:
+        return True
 
 
 class _Server(ThreadingMixIn, HTTPServer):
@@ -229,12 +252,7 @@ class _Handler(BaseHTTPRequestHandler):
         # plugin invocation) has half-closed the socket; do not publish an
         # orphan session nobody will play. Checked before the reply, while
         # a healthy client is still waiting for it.
-        try:
-            abandoned = (bool(select.select([self.connection], [], [], 0)[0])
-                         and not self.connection.recv(1, socket.MSG_PEEK))
-        except OSError:
-            abandoned = True
-        if abandoned:
+        if _client_gone(self.connection):
             self.server.relay.manager.stop(session.id)
             return
         try:
@@ -732,9 +750,8 @@ class _Handler(BaseHTTPRequestHandler):
                 continue
             # Cancellation interrupts idle waits. A closed consumer must not
             # leave a worker polling a stalled source indefinitely.
-            if select.select([self.connection], [], [], 0)[0]:
-                if not self.connection.recv(1, socket.MSG_PEEK):
-                    return
+            if _client_gone(self.connection):
+                return
             remaining = _AD_RELOAD_INTERVAL - (time.monotonic() - reloaded_at)
             session.cancel.wait(max(0, min(.1, remaining)))
 
