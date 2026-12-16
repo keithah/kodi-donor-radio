@@ -17,6 +17,11 @@ def _unsafe_embedded_ipv4(address):
         return True
     if address.sixtofour is not None and not address.sixtofour.is_global:
         return True
+    # ISATAP interface identifiers embed an IPv4 in the low 32 bits behind
+    # the 0:5efe: prefix; a tunnel host would route to that IPv4.
+    interface_id = int(address) & ((1 << 64) - 1)
+    if interface_id >> 32 == 0x5efe:
+        return not ipaddress.ip_address(interface_id & 0xffffffff).is_global
     # Teredo embeds both the server and client; neither may target a local network.
     return address.teredo is not None and any(not value.is_global for value in address.teredo)
 
@@ -49,6 +54,7 @@ class UrlPolicy:
             parts = urlsplit(url)
             if (parts.scheme not in ('http', 'https') or not parts.hostname
                     or parts.username is not None or parts.password is not None
+                    or len(url) > 16384
                     or any(ord(c) < 33 or ord(c) == 127 for c in url)):
                 raise UnsafeUrl('Unsupported or unsafe URL')
             hostname = parts.hostname.encode('idna').decode('ascii')

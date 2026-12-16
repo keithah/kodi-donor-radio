@@ -959,3 +959,41 @@ def test_non_normal_startup_cannot_later_manufacture_preroll_start(monkeypatch):
     adapter.sample()
     assert queued == []
     adapter.close()
+
+
+def test_sample_survives_callback_close_during_clock_emit(monkeypatch):
+    session = _session()
+    session.ad_enabled = True
+    entered, release = threading.Event(), threading.Event()
+    records = []
+    def gated_emit(event):
+        if event.kind == 'ad_clock_sample':
+            entered.set()
+            release.wait(5)
+        records.append(event)
+    class Worker:
+        def __init__(self, *_args): pass
+        def enqueue(self, *_args): queued.append(_args); return True
+        def close(self): pass
+    queued = []
+    monkeypatch.setattr('kodi_ad_player.BeaconWorker', Worker)
+    manager = SimpleNamespace(get=lambda identity: session,
+                              sink=SimpleNamespace(emit=gated_emit))
+    adapter = KodiAdPlayback(manager,
+                             SimpleNamespace(isPlaying=lambda: True, getTime=lambda: .25),
+                             client=SimpleNamespace(), fixture_origin='http://127.0.0.1:8765')
+    adapter.bind(session.id)
+    _patch_player_clock(monkeypatch, lambda: 10.0)
+    errors = []
+    def run():
+        try:
+            adapter.sample()
+        except BaseException as error:  # noqa: BLE001 - asserted empty below
+            errors.append(error)
+    worker = threading.Thread(target=run)
+    worker.start()
+    assert entered.wait(5)
+    adapter.on_end('cancelled', session.id)
+    release.set()
+    worker.join(5)
+    assert not worker.is_alive() and errors == []

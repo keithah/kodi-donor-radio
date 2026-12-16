@@ -200,6 +200,8 @@ def expected(scenario):
 
 
 def make_server(assets, host='127.0.0.1', port=8765):
+    if host != '127.0.0.1':
+        raise ValueError('Fixtures must bind numeric 127.0.0.1')
     assets = Path(assets)
     counters, starts, lock = Counter(), {}, threading.Lock()
     class Handler(BaseHTTPRequestHandler):

@@ -47,6 +47,9 @@ class AdTracker:
     """
     def __init__(self, session_id, emit, enqueue, allow_preroll_start=True):
         self.session_id, self.emit, self.enqueue = session_id, emit, enqueue
+        # Kodi player callbacks (pause/resume/seek) call interrupt() on their
+        # thread while the service loop calls observe(); serialize all three.
+        self._lock = threading.RLock()
         self._allow_preroll_start = allow_preroll_start
         self._previous = None
         self._previous_clock = None
@@ -65,12 +68,13 @@ class AdTracker:
 
     def interrupt(self):
         """Withhold milestones for an ad whose audio was interrupted."""
-        if not self._interrupted:
-            self._interruption_origin = self._previous or self._last_good
-        self._interrupted = True
-        self._previous = self._previous_clock = None
-        self._stationary_since = None
-        self._seen_sample = True
+        with self._lock:
+            if not self._interrupted:
+                self._interruption_origin = self._previous or self._last_good
+            self._interrupted = True
+            self._previous = self._previous_clock = None
+            self._stationary_since = None
+            self._seen_sample = True
 
     def _report(self, placement, event):
         state = self._progress[placement.id]
@@ -106,6 +110,10 @@ class AdTracker:
                 state.final_interval = 0
 
     def observe(self, presentation, sample):
+        with self._lock:
+            self._observe(presentation, sample)
+
+    def _observe(self, presentation, sample):
         if self._finished or sample.session_id != self.session_id:
             return
         self._presentation = presentation
@@ -221,10 +229,11 @@ class AdTracker:
             self._last_good = sample
 
     def finish(self, reason):
-        if self._finished:
-            return
-        if reason != "source_end":
-            self._finished = True
+        with self._lock:
+            if self._finished:
+                return
+            if reason != "source_end":
+                self._finished = True
 
 
 class _CancelOrStop:

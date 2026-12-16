@@ -919,6 +919,29 @@ def test_icy_transient_label_needs_no_store_and_rejects_stale_values(relay, orig
     assert relay[2].events[-1].kind != 'icy_marker_labeled'
 
 
+def test_relay_server_start_after_close_fails():
+    from relay import RelayServer
+    server = RelayServer()
+    server.start()
+    server.close()
+    with pytest.raises(RuntimeError):
+        server.start()
+
+
+def test_failed_create_reply_stops_the_published_session(relay, origin, monkeypatch):
+    import relay as relay_module
+    from control import ControlClient
+    original = relay_module._Handler._reply
+    def failing(self, status, payload=None):
+        if status == 201:
+            raise BrokenPipeError('client went away')
+        return original(self, status, payload)
+    monkeypatch.setattr(relay_module._Handler, '_reply', failing)
+    with pytest.raises(OSError):
+        ControlClient(relay[3]).create(Station('id', 'Radio', origin[0] + '/audio', '', False))
+    assert relay[1]._session is None
+
+
 def test_icy_label_route_preserves_auth_origins_body_bounds_and_boolean_type(relay, origin):
     session = create(relay, origin, '/icy')
     observe_marker(session, '-')

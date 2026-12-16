@@ -24,8 +24,10 @@ from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsp
 from xml.etree import ElementTree as ET
 
 from ad_tracking import _CancelOrStop
+from continuous_splice import parse_mp3_header
 from http_client import Cancelled, ResponseTooLarge, read_bounded
 from models import Event
+from url_policy import origin
 
 
 TEST_TAG = 'https://ssp.audiocdn.com/vast/tag?zoneId=ortb-test-zone&position=pre'
@@ -37,9 +39,11 @@ _MAX_MEDIA = 12 * 1024 * 1024
 _MAX_URL = 8192
 _MAX_ADS = 5
 _MAX_WRAPPERS = 5
+_MAX_URLS_PER_EVENT = 32
 _MAX_DURATION = 180
 _RETAIN_SECONDS = 15 * 60
 _MAX_RETAINED = 8
+_MAX_RETAINED_BYTES = 32 * 1024 * 1024
 _PREPARE_SECONDS = 30.0  # Below the plugin's 35 s control timeout.
 _MAX_PREPARING = 2
 _MEDIA_TYPES = ('audio/mpeg', 'audio/mp3', 'audio/x-mpeg')
@@ -247,6 +251,8 @@ def _url(value, base):
         parts = urlsplit(resolved)
     except ValueError:
         return None  # e.g. a malformed bracketed host; treat as an invalid URL.
+    if len(resolved) > _MAX_URL:
+        return None
     if (parts.scheme not in ('http', 'https') or not parts.hostname or parts.username
             or parts.password or any(ord(char) < 33 or ord(char) == 127 for char in resolved)):
         return None
@@ -287,6 +293,21 @@ def _duration(text):
     return value if math.isfinite(value) and 0 < value <= _MAX_DURATION else None
 
 
+def _capped_urls(values):
+    """Distinct URLs in order, capped so one XML cannot fan out unbounded beacons."""
+    return tuple(dict.fromkeys(values))[:_MAX_URLS_PER_EVENT]
+
+
+def _capped_tracking(tracking):
+    counts, capped = {}, []
+    for event, url in dict.fromkeys(tracking):
+        if counts.get(event, 0) >= _MAX_URLS_PER_EVENT:
+            continue
+        counts[event] = counts.get(event, 0) + 1
+        capped.append((event, url))
+    return tuple(capped)
+
+
 def _linear_tracking(linear, base):
     tracking = []
     for events in _children(linear, 'TrackingEvents'):
@@ -320,7 +341,11 @@ class NetworkVastResolver:
         self.client, self.timeout = client, timeout
 
     def _fetch(self, url, headers, cancel, deadline):
-        with self.client.open(url, headers, cancel, deadline=deadline) as response:
+        # The tag is HTTPS; a wrapper or redirect must never downgrade the
+        # chain to plaintext, where XML and tracking URLs are substitutable.
+        if urlsplit(url).scheme != 'https':
+            raise NetworkAdError(301, 'VAST request failed')
+        with self.client.open(url, headers, cancel, deadline=deadline, https_only=True) as response:
             if response.status == 204:
                 return None, response.final_url
             if response.status != 200:
@@ -368,8 +393,18 @@ class NetworkVastResolver:
             target = _url(_text(_one(wrapper, 'VASTAdTagURI')), base)
             if target is None:
                 raise NetworkAdError(301, 'Invalid wrapper URI', errors)
+            # Device-identifying headers belong to the tag origin; a wrapper
+            # on another origin does not receive them.
+            target_headers = headers
             try:
-                root, next_base = self._fetch(target, headers, cancel, deadline)
+                same_origin = origin(target) == origin(base)
+            except ValueError:
+                same_origin = False
+            if not same_origin:
+                target_headers = {key: value for key, value in headers.items()
+                                  if key.lower() not in ('x-device-ip', 'x-device-user-agent')}
+            try:
+                root, next_base = self._fetch(target, target_headers, cancel, deadline)
             except Cancelled:
                 raise
             except NetworkAdError as error:
@@ -382,7 +417,7 @@ class NetworkVastResolver:
                     errors = errors + [u for u in (_url(_text(e), next_base)
                                                    for e in _children(root, 'Error')) if u]
                 raise NetworkAdError(303, 'VAST wrapper returned no ad', errors)
-            return self._ad(inner[0], next_base, headers, cancel, deadline, sequence,
+            return self._ad(inner[0], next_base, target_headers, cancel, deadline, sequence,
                             impressions, errors, tracking, depth + 1)
         for creatives in _children(inline, 'Creatives'):
             for creative in _children(creatives, 'Creative'):
@@ -402,9 +437,9 @@ class NetworkVastResolver:
                 return NetworkAd(
                     ad.attrib.get('id', '')[:128], sequence,
                     _text(_one(inline, 'AdTitle'))[:256], media_url, duration,
-                    tuple(dict.fromkeys(impressions)),
-                    tuple(dict.fromkeys(tracking + _linear_tracking(linear, base))),
-                    tuple(dict.fromkeys(errors)))
+                    _capped_urls(impressions),
+                    _capped_tracking(tracking + _linear_tracking(linear, base)),
+                    _capped_urls(errors))
         raise NetworkAdError(201, 'VAST ad has no Linear creative', errors)
 
 
@@ -416,9 +451,20 @@ def looks_like_mp3(data):
         offset = 10 + size + (10 if data[5] & 0x10 else 0)
     else:
         offset = 0
-    for index in range(offset, min(len(data) - 1, offset + 4096)):
-        if data[index] == 0xff and data[index + 1] & 0xe0 == 0xe0 and (data[index + 1] >> 1) & 3:
+    # Require a fully parseable MPEG audio header with a complete first
+    # frame and a matching sync at the next frame boundary (or an exact
+    # single-frame file); a stray sync-looking byte pair is not an MP3.
+    for index in range(offset, min(len(data) - 5, offset + 4096)):
+        header = parse_mp3_header(data, index)
+        if header is None:
+            continue
+        end = index + header.length
+        if end == len(data):
             return True
+        if end < len(data):
+            second = parse_mp3_header(data, end)
+            if second is not None and second.format == header.format:
+                return True
     return False
 
 
@@ -450,7 +496,7 @@ class _Beacons:
             started = time.monotonic()
             try:
                 with self.client.open(url, headers, self.cancel,
-                                      deadline=time.monotonic() + 8) as response:
+                                      deadline=time.monotonic() + 8, https_only=True) as response:
                     status = response.status
                     read_bounded(response, 64 * 1024)
                 outcome = 'sent' if 200 <= status < 400 else 'http_%d' % status
@@ -562,6 +608,7 @@ class NetworkAdService:
         self._emit({'event': 'vast_resolved', 'station': station.uuid,
                     'ads': len(ads), 'elapsed_ms': int((self.clock() - started) * 1000)})
         prepared = []
+        prepared_bytes = 0
         media_headers = {k: v for k, v in headers.items() if k == 'User-Agent'}
         for ad in ads:
             if isinstance(ad, NetworkAdError):
@@ -571,12 +618,15 @@ class NetworkAdService:
                 if time.monotonic() >= deadline:
                     raise TimeoutError('Pre-roll budget spent')
                 with self.client.open(ad.media_url, media_headers, cancel,
-                                      deadline=min(deadline, time.monotonic() + 15)) as response:
+                                      deadline=min(deadline, time.monotonic() + 15),
+                                      https_only=True) as response:
                     if response.status != 200:
                         raise NetworkAdError(401, 'Creative unavailable')
                     data = read_bounded(response, _MAX_MEDIA)
                 if not looks_like_mp3(data):
                     raise NetworkAdError(403, 'Creative is not MP3')
+                if prepared_bytes + len(data) > _MAX_RETAINED_BYTES:
+                    break  # Pod truncated at the retained-bytes budget.
             except Cancelled:
                 raise
             except Exception as error:
@@ -585,6 +635,7 @@ class NetworkAdService:
                 self._emit({'event': 'creative_error', 'station': station.uuid, 'code': code})
                 self._fire_errors(ad.error_urls, code, station=station.uuid)
                 continue
+            prepared_bytes += len(data)
             prepared.append(_Playback(secrets.token_hex(24), ad, data, self.clock(),
                                       station_uuid=station.uuid, selection=selection))
         for index, item in enumerate(prepared):
@@ -594,7 +645,7 @@ class NetworkAdService:
             # so a superseded break never reaches the cache.
             if self._closing.is_set() or cancel.is_set():
                 return []
-            self._expire_locked(len(prepared))
+            self._expire_locked(len(prepared), prepared_bytes)
             for item in prepared:
                 self._items[item.token] = item
             if prepared:
@@ -602,7 +653,7 @@ class NetworkAdService:
         return [{'token': item.token, 'url': self.route(item.token), 'title': item.ad.title,
                  'duration': item.ad.duration_seconds} for item in prepared]
 
-    def _expire_locked(self, incoming=0):
+    def _expire_locked(self, incoming=0, incoming_bytes=0):
         now = self.clock()
         for token, item in list(self._items.items()):
             if item.finished:
@@ -622,6 +673,14 @@ class NetworkAdService:
                 del self._items[token]
         while len(self._items) + incoming > _MAX_RETAINED:
             spare = [item for item in self._items.values() if item.token not in protected]
+            if not spare:
+                break
+            oldest = min(spare, key=lambda item: item.created)
+            del self._items[oldest.token]
+        while (sum(len(item.data) for item in self._items.values()
+                    if item.token not in protected) + incoming_bytes > _MAX_RETAINED_BYTES):
+            spare = [item for item in self._items.values()
+                     if item.token not in protected and item.data]
             if not spare:
                 break
             oldest = min(spare, key=lambda item: item.created)
@@ -665,8 +724,8 @@ class NetworkAdService:
         """An explicit seek ends tracking for that creative."""
         with self._lock:
             item = self._items.get(token)
-        if item is not None:
-            item.tainted = True
+            if item is not None:
+                item.tainted = True
 
     def selection_for(self, token):
         """Selection number the token's break was prepared under, or None."""
@@ -685,19 +744,30 @@ class NetworkAdService:
         with self._lock:
             return match.group(1) if match.group(1) in self._items else None
 
-    def _fire(self, item, event, position):
+    def _collect_fire(self, item, event, position):
+        """Record one event under _lock; return beacon jobs to dispatch after release.
+
+        finish() and observe() run on different threads (Kodi callbacks vs the
+        service loop); collecting the check-and-add under the lock makes each
+        event fire at most once across both, and dispatching after release
+        keeps queue-full diagnostic IO out of the lock.
+        """
         if event in item.fired:
-            return
+            return []
         item.fired.add(event)
         urls = item.ad.impressions if event == 'impression' else tuple(
             url for name, url in item.ad.tracking if name == event)
-        headers = self._headers()
-        for url in urls:
-            self._beacons.send({'token': item.token, 'station': item.station_uuid, 'event': event,
-                                'position': round(position, 3),
-                                'target': round(self._target(item, event), 3),
-                                'duration': item.ad.duration_seconds},
-                               expand_macros(url, playhead=position, asset=item.ad.media_url), headers)
+        record = {'token': item.token, 'station': item.station_uuid, 'event': event,
+                  'position': round(position, 3),
+                  'target': round(self._target(item, event), 3),
+                  'duration': item.ad.duration_seconds}
+        return [(record,
+                 expand_macros(url, playhead=position, asset=item.ad.media_url),
+                 self._headers()) for url in urls]
+
+    def _dispatch(self, jobs):
+        for record, url, headers in jobs:
+            self._beacons.send(record, url, headers)
 
     @staticmethod
     def _target(item, event):
@@ -708,67 +778,81 @@ class NetworkAdService:
 
     def observe(self, token, position, playing=True, paused=False):
         """Feed one Kodi player sample (seconds into the creative)."""
+        if not math.isfinite(position):
+            return
+        jobs = []
         with self._lock:
             item = self._items.get(token)
-        if item is None or item.finished or not math.isfinite(position):
-            return
-        item.live = True
-        now = self.clock()
-        if not playing or paused:
-            item.last_wall = now
-            return
-        if item.last_position >= 0:
-            allowed = (now - item.last_wall) * 1.5 + 1.0
-            if position - item.last_position > allowed or position < item.last_position - 1.0:
-                item.tainted = True
-        item.last_position, item.last_wall = position, now
-        if item.tainted:
-            return
-        item.max_position = max(item.max_position, position)
-        if not item.started and position > 0:
-            item.started = True
-            self._fire(item, 'impression', position)
-            self._fire(item, 'start', position)
-        if not item.started:
-            return
-        for event, fraction in _QUARTILES:
-            if position >= item.ad.duration_seconds * fraction:
-                self._fire(item, event, position)
+            if item is None or item.finished:
+                return
+            item.live = True
+            now = self.clock()
+            if not playing or paused:
+                item.last_wall = now
+                return
+            if item.last_position >= 0:
+                allowed = (now - item.last_wall) * 1.5 + 1.0
+                if position - item.last_position > allowed or position < item.last_position - 1.0:
+                    item.tainted = True
+            item.last_position, item.last_wall = position, now
+            if item.tainted:
+                return
+            item.max_position = max(item.max_position, position)
+            if not item.started and position > 0:
+                item.started = True
+                jobs += self._collect_fire(item, 'impression', position)
+                jobs += self._collect_fire(item, 'start', position)
+            if not item.started:
+                return
+            for event, fraction in _QUARTILES:
+                if position >= item.ad.duration_seconds * fraction:
+                    jobs += self._collect_fire(item, event, position)
+        self._dispatch(jobs)
 
     def finish(self, token, reason):
         """End one creative. Return the next URL to play when it completed."""
+        jobs, error_urls = [], None
         with self._lock:
             item = self._items.get(token)
-        if item is None or item.finished:
-            return None
-        item.finished = True
-        item.data = b''  # Free the creative now; the chain metadata stays.
-        natural = reason == 'ended'
-        if (natural and item.started and not item.tainted
-                and item.ad.duration_seconds - 1.5 <= item.max_position
-                <= item.ad.duration_seconds * 1.1 + 1.5
-                and {'firstQuartile', 'midpoint', 'thirdQuartile'} <= item.fired):
-            self._fire(item, 'complete', item.max_position)
-        if reason == 'error' and not item.started:
-            self._fire_errors(item.ad.error_urls, 405, item.token, item.station_uuid)
-        self._emit({'token': item.token, 'station': item.station_uuid, 'event': 'finished',
-                    'reason': reason, 'position': round(item.max_position, 3),
-                    'tainted': item.tainted})
-        if reason not in ('ended', 'error'):
-            with self._lock:  # Release the rest of the pod; it will never play.
-                nxt = self._items.get(item.next_url)
-                while nxt is not None and not (nxt.finished or nxt.live or nxt.requested):
-                    nxt.finished, nxt.data = True, b''
-                    nxt = self._items.get(nxt.next_url)
-            return None  # A user stop or skip never starts anything else.
-        nxt = item.next_url
-        if _TOKEN.fullmatch(nxt or ''):
-            with self._lock:
-                following = self._items.get(nxt)
-                if following is not None:
-                    following.retained = True
-            return self.route(nxt)
-        return nxt or None
+            if item is None or item.finished:
+                return None
+            # Check-and-set under the lock: a concurrent finish from the
+            # callback thread and the service-loop timeout cannot both fire.
+            item.finished = True
+            item.data = b''  # Free the creative now; the chain metadata stays.
+            natural = reason == 'ended'
+            if (natural and item.started and not item.tainted
+                    and item.ad.duration_seconds - 1.5 <= item.max_position
+                    <= item.ad.duration_seconds * 1.1 + 1.5
+                    and {'firstQuartile', 'midpoint', 'thirdQuartile'} <= item.fired):
+                jobs = self._collect_fire(item, 'complete', item.max_position)
+            if reason == 'error' and not item.started:
+                error_urls = (tuple(item.ad.error_urls), item.token, item.station_uuid)
+            finished = {'token': item.token, 'station': item.station_uuid, 'event': 'finished',
+                        'reason': reason, 'position': round(item.max_position, 3),
+                        'tainted': item.tainted}
+            if reason not in ('ended', 'error'):
+                # Release the rest of the pod; it will never play.
+                following = self._items.get(item.next_url)
+                while following is not None and not (following.finished or following.live
+                                                     or following.requested):
+                    following.finished, following.data = True, b''
+                    following = self._items.get(following.next_url)
+                follow = None  # A user stop or skip never starts anything else.
+            else:
+                nxt = item.next_url
+                if _TOKEN.fullmatch(nxt or ''):
+                    following = self._items.get(nxt)
+                    if following is not None:
+                        following.retained = True
+                    follow = self.route(nxt)
+                else:
+                    follow = nxt or None
+        self._dispatch(jobs)
+        if error_urls is not None:
+            self._fire_errors(error_urls[0], 405, error_urls[1], error_urls[2])
+        self._emit(finished)
+        return follow
 
     def close(self, wait=True):
         self._closing.set()

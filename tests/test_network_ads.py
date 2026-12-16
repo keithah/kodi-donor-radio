@@ -17,7 +17,8 @@ from network_ads import (NetworkAdConfig, NetworkAdError, NetworkAdService, Netw
 from relay import RelayServer
 from sessions import SessionManager
 
-MP3 = b'ID3\x03\x00\x00\x00\x00\x00\x00' + b'\xff\xfb\x90\x64' + b'\x00' * 2000
+_MP3_FRAME = b'\xff\xfb\x90\x64' + b'\x00' * 413
+MP3 = b'ID3\x03\x00\x00\x00\x00\x00\x00' + _MP3_FRAME + _MP3_FRAME + b'\x00' * 2000
 STATION = Station('station-uuid', 'Jazz FM', 'http://example.com/s', 'MP3', False,
                   country_code='us', language='english', tags='jazz,blues')
 
@@ -62,7 +63,7 @@ class FakeClient:
         self.routes, self.requests = routes, []
         self.lock = threading.Lock()
 
-    def open(self, url, headers, cancel, deadline=None, allowed_origin=None):
+    def open(self, url, headers, cancel, deadline=None, allowed_origin=None, https_only=False):
         with self.lock:
             self.requests.append((url, dict(headers)))
         for prefix, (status, body) in self.routes.items():
@@ -150,8 +151,11 @@ def test_resolver_no_fill_and_unsupported_media():
 
 
 def test_mp3_sniffing():
-    assert looks_like_mp3(MP3) and looks_like_mp3(b'\xff\xfb\x90\x64' + b'\0' * 10)
+    assert looks_like_mp3(MP3)
+    assert looks_like_mp3(b'\xff\xfb\x90\x64' + b'\0' * 413 + b'\xff\xfb\x90\x64' + b'\0' * 10)
+    assert not looks_like_mp3(b'\xff\xfb\x90\x64' + b'\0' * 10)
     assert not looks_like_mp3(b'<html>not audio</html>')
+    assert not looks_like_mp3(b'<html>\xff\xfb\x90\x00' + b'x' * 2000 + b'</html>')
 
 
 class Clock:
@@ -486,11 +490,11 @@ def test_newer_selection_supersedes_a_preroll_in_flight():
     gate, entered = threading.Event(), threading.Event()
     svc, client, clock, events = service(inline('a', '1'))
     original = client.open
-    def slow(url, headers, cancel, deadline=None, allowed_origin=None):
+    def slow(url, headers, cancel, deadline=None, allowed_origin=None, https_only=False):
         if url.startswith('https://ssp'):
             entered.set()
             gate.wait(5)
-        return original(url, headers, cancel, deadline, allowed_origin)
+        return original(url, headers, cancel, deadline, allowed_origin, https_only)
     client.open = slow
     with relay(svc) as (server, descriptor):
         control = ControlClient(descriptor)
@@ -796,8 +800,8 @@ def test_prepare_cancelled_before_publishing_stores_nothing():
     svc, client, clock, events = service(inline('a', '1'), inline('b', '2'))
     cancel = threading.Event()
     real_open = client.open
-    def open_then_cancel(url, headers, c, deadline=None, allowed_origin=None):
-        r = real_open(url, headers, c, deadline, allowed_origin)
+    def open_then_cancel(url, headers, c, deadline=None, allowed_origin=None, https_only=False):
+        r = real_open(url, headers, c, deadline, allowed_origin, https_only)
         if 'b.mp3' in url or url.endswith('a.mp3') and False:
             pass
         return r
@@ -850,3 +854,65 @@ def test_head_probe_does_not_mark_a_creative_requested():
         assert svc.unstarted_first() is None
         assert get(descriptor.port, path)[0] == 200
         assert svc.unstarted_first() is not None
+
+
+def test_http_wrapper_target_is_rejected_without_fetch():
+    wrapper = ('<Ad id="w1" sequence="1"><Wrapper>'
+               '<VASTAdTagURI><![CDATA[http://media.example/vast.xml]]></VASTAdTagURI>'
+               '</Wrapper></Ad>')
+    client = FakeClient({'https://ssp': (200, vast(wrapper))})
+    with pytest.raises(NetworkAdError) as caught:
+        NetworkVastResolver(client).resolve('https://ssp/t', {}, threading.Event())
+    assert caught.value.code == 301
+    assert [url for url, _ in client.requests] == ['https://ssp/t']
+
+
+def test_tracking_urls_per_event_are_capped():
+    impressions = ''.join('<Impression><![CDATA[https://t.example/i%d]]></Impression>' % i
+                          for i in range(100))
+    ad = ('<Ad id="a" sequence="1"><InLine><AdSystem>S</AdSystem>' + impressions +
+          '<Creatives><Creative><Linear><Duration>00:00:30</Duration><MediaFiles>'
+          '<MediaFile delivery="progressive" type="audio/mpeg">'
+          '<![CDATA[https://media.example/a.mp3]]></MediaFile></MediaFiles>'
+          '</Linear></Creative></Creatives></InLine></Ad>')
+    client = FakeClient({'https://ssp': (200, vast(ad))})
+    [resolved] = NetworkVastResolver(client).resolve('https://ssp/t', {}, threading.Event())
+    assert len(resolved.impressions) == 32
+
+
+def test_concurrent_finish_fires_error_beacon_once():
+    svc, client, clock, events = service(inline('a', '1'))
+    [item] = svc.prepare(STATION, threading.Event())
+    barrier = threading.Barrier(3)
+    def finish():
+        barrier.wait()
+        svc.finish(item['token'], 'error')
+    threads = [threading.Thread(target=finish) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    barrier.wait()
+    for thread in threads:
+        thread.join()
+    hits = beacons(svc, client)
+    assert hits.count('https://t.example/err?c=405&a=a') == 1
+    finished = [e for e in events if e.details.get('event') == 'finished']
+    assert len(finished) == 1
+    svc.close()
+
+
+def test_retained_bytes_are_capped_without_evicting_the_pod_on_air(monkeypatch):
+    import network_ads
+    from network_ads import NetworkAd, _Playback
+    monkeypatch.setattr(network_ads, '_MAX_RETAINED_BYTES', 1000)
+    svc, client, clock, events = service(inline('a', '1'))
+    ad = NetworkAd('a', 1, 't', 'https://media.example/a.mp3', 30, (), (), ())
+    live = _Playback('a' * 48, ad, b'x' * 400, clock.now, station_uuid='u')
+    live.live = True
+    spare = _Playback('b' * 48, ad, b'y' * 600, clock.now + 1, station_uuid='u')
+    oldest = _Playback('c' * 48, ad, b'z' * 600, clock.now - 1, station_uuid='u')
+    with svc._lock:
+        svc._items.update({item.token: item for item in (live, spare, oldest)})
+        svc._expire_locked()
+    assert live.token in svc._items and spare.token in svc._items
+    assert oldest.token not in svc._items
+    svc.close()

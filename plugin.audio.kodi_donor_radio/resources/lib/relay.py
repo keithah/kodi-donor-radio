@@ -225,7 +225,13 @@ class _Handler(BaseHTTPRequestHandler):
             result['adaptive_playback_url'] = session.adaptive_playback_url
         if session.continuous_playback_url is not None:
             result['continuous_playback_url'] = session.continuous_playback_url
-        self._reply(201, result)
+        try:
+            self._reply(201, result)
+        except OSError:
+            # The client went away after create() published the session;
+            # do not leave an orphan session nobody will ever play.
+            self.server.relay.manager.stop(session.id)
+            return
 
     def _prepare_network_ads(self):
         network = self.server.relay.network_ads
@@ -828,8 +834,13 @@ class RelayServer:
         self.client_timeout = client_timeout
         self._server, self._thread = None, None
         self.descriptor = None
+        self._closed = False
 
     def start(self):
+        if self._closed:
+            # The manager is terminally closed by close(); a fresh descriptor
+            # here would promise sessions that can never be created.
+            raise RuntimeError('Relay server closed')
         if self._server is not None:
             return self.descriptor
         self._server = _Server(self)
@@ -843,22 +854,28 @@ class RelayServer:
         return self.descriptor
 
     def close(self):
+        self._closed = True
         self.manager.close()
         if self._server is None:
             return
         deadline = time.monotonic() + 11
         self._server.shutdown()
-        with self._server.lock:
-            connections = list(self._server.connections)
-            workers = list(self._server.workers)
-        for connection in connections:
-            try:
-                connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            connection.close()
+        # A worker spawning just before shutdown may not be in the snapshot
+        # yet; keep closing and joining until both sets are drained.
+        while time.monotonic() < deadline:
+            with self._server.lock:
+                connections = list(self._server.connections)
+                workers = list(self._server.workers)
+            if not connections and not workers:
+                break
+            for connection in connections:
+                try:
+                    connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                connection.close()
+            for worker in workers:
+                worker.join(max(0, deadline - time.monotonic()))
         self._server.server_close()
         self._thread.join(max(0, deadline - time.monotonic()))
-        for worker in workers:
-            worker.join(max(0, deadline - time.monotonic()))
         self._server = None

@@ -67,6 +67,22 @@ def server():
                 self.send_header('Content-Length', '0')
                 self.end_headers()
                 return
+            if self.path == '/redirect-bad-port':
+                self.send_response(302)
+                self.send_header('Location', 'http://other.example:99999/end')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            if self.path == '/dup-content-length':
+                self.connection.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 5\r\n'
+                                        b'Content-Length: 100\r\n\r\nhello')
+                self.close_connection = True
+                return
+            if self.path == '/dup-transfer-encoding':
+                self.connection.sendall(b'HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n'
+                                        b'Transfer-Encoding: chunked\r\n\r\nhello')
+                self.close_connection = True
+                return
             if self.path == '/deadline-trickle':
                 self.send_response(200)
                 self.send_header('Content-Length', '100')
@@ -120,6 +136,8 @@ def test_unsafe_urls_are_rejected(url):
 @pytest.mark.parametrize('address', [
     '64:ff9b::a00:1', '64:ff9b::808:808', '64:ff9b:1::a00:1',
     '::ffff:8.8.8.8', '2002:c0a8:101::',
+    # ISATAP: public prefix, interface identifier embedding 127.0.0.1.
+    '2001:4860:4860::5efe:7f00:1',
     # Teredo: public server/private client, then private server/public client.
     '2001:0:808:808:0:ffff:f5ff:fffe',
     '2001:0:a00:1:0:ffff:f7f7:f7f7',
@@ -325,10 +343,12 @@ def test_cross_origin_redirect_strips_credentials(server):
             return super().connect(('127.0.0.1', server[0].server_port))
     client = HttpClient(UrlPolicy(resolver=dns), socket_factory=RoutedSocket)
     with client.open('http://radio.example:%s/redirect-host' % server[0].server_port,
-                     {'Authorization': 'Bearer secret', 'Cookie': 'secret', 'X-Test': 'kept'}, threading.Event()) as response:
+                     {'Authorization': 'Bearer secret', 'Cookie': 'secret', 'X-Test': 'kept',
+                      'X-Device-IP': '8.8.8.8', 'X-Device-User-Agent': 'Kodi/21.3'}, threading.Event()) as response:
         assert response.read(5) == b'hello'
     headers = {k.lower(): v for k, v in server[1][-1][1].items()}
     assert 'authorization' not in headers and 'cookie' not in headers
+    assert 'x-device-ip' not in headers and 'x-device-user-agent' not in headers
     assert headers['x-test'] == 'kept'
     assert headers['host'].startswith('other.example:')
 
@@ -577,3 +597,63 @@ def test_relative_hls_unicode_segment_uses_encoded_wire_target(server):
     with client.open(parsed.segments[0].uri, {}, threading.Event()) as response:
         assert response.read(5) == b'hello'
     assert server[1][0][0] == '/%E9%9F%B3.aac?sig=a%2Fb&title=%C3%A9t%C3%A9'
+
+
+def test_https_only_rejects_downgrade_redirect(server):
+    from http_client import HttpClient, HttpError
+    from url_policy import UrlPolicy
+    class Context:
+        check_hostname = True
+        verify_mode = ssl.CERT_REQUIRED
+        def wrap_socket(self, sock, server_hostname):
+            return sock
+    def dns(host, port, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', port))]
+    class RoutedSocket(socket.socket):
+        def connect(self, address):
+            return super().connect(('127.0.0.1', server[0].server_port))
+    client = HttpClient(UrlPolicy(resolver=dns), socket_factory=RoutedSocket, ssl_context=Context())
+    with pytest.raises(HttpError):
+        client.open('https://radio.example/redirect-host', {}, threading.Event(), https_only=True)
+    assert [request[0] for request in server[1]] == ['/redirect-host']
+
+
+def test_redirect_with_out_of_range_port_is_http_error(server):
+    from http_client import HttpClient, HttpError
+    from url_policy import UrlPolicy
+    def dns(host, port, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', port))]
+    class RoutedSocket(socket.socket):
+        def connect(self, address):
+            return super().connect(('127.0.0.1', server[0].server_port))
+    client = HttpClient(UrlPolicy(resolver=dns), socket_factory=RoutedSocket)
+    with pytest.raises(HttpError):
+        client.open('http://radio.example/redirect-bad-port', {}, threading.Event())
+    assert [request[0] for request in server[1]] == ['/redirect-bad-port']
+
+
+@pytest.mark.parametrize('path', ['/dup-content-length', '/dup-transfer-encoding'])
+def test_conflicting_duplicate_framing_headers_are_rejected(server, path):
+    from http_client import HttpClient, HttpError
+    client, origin = local_client(server[0])
+    with pytest.raises(HttpError):
+        client.open(origin + path, {}, threading.Event())
+
+
+def test_url_length_cap_rejects_before_dns():
+    from url_policy import UrlPolicy, UnsafeUrl
+    calls = []
+    def resolver(host, port, **kwargs):
+        calls.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', port))]
+    with pytest.raises(UnsafeUrl):
+        UrlPolicy(resolver=resolver).resolve('http://example.com/' + 'a' * 17000)
+    assert calls == []
+
+
+def test_isatap_with_public_embedded_ipv4_is_accepted():
+    from url_policy import UrlPolicy
+    def resolver(host, port, **kwargs):
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, '', ('2001:4860:4860::5efe:808:808', port, 0, 0))]
+    destination = UrlPolicy(resolver=resolver).resolve('http://example.com/')
+    assert destination.addresses[0][3][0] == '2001:4860:4860::5efe:808:808'

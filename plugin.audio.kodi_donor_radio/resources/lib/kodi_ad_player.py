@@ -249,7 +249,11 @@ class KodiAdPlayback:
             return
         self._flush_errors()
         presentation = session.presentation()
-        if presentation is None or self.tracker is None:
+        # Callbacks on Kodi's thread swap tracker/worker to None or a new
+        # session's objects at any point; snapshot after the identity checks
+        # and use only the snapshot from here on.
+        tracker = self.tracker
+        if presentation is None or tracker is None:
             return
         now = time.monotonic()
         revision = self._observation_revision
@@ -292,8 +296,7 @@ class KodiAdPlayback:
                 # that revokes the clock contract. Recovery cannot prove it away.
                 self._continuous_qualified = False
                 self.mapper.invalidate('continuous_observation_unavailable')
-                if self.tracker is not None:
-                    self.tracker.interrupt()
+                tracker.interrupt()
             playing, position, mapped, caching = False, None, False, True
         if self.session is not session:
             return
@@ -365,7 +368,7 @@ class KodiAdPlayback:
                                               self.speed, self.speed_changed)]
             reason = (reason or getattr(self.mapper, 'pending_reason', None) or
                       ('continuous_clock_unaccepted' if mapped else 'continuous_clock_unavailable'))
-        if self.tracker is not None:
+        if tracker is not None:
             self.manager.sink.emit(Event(
                 'ad_clock_sample', self.session_id, session.station.uuid,
                 session.source.protocol, 'kodi_player', 'poll',
@@ -377,18 +380,22 @@ class KodiAdPlayback:
                  **({'candidate_only': not qualified} if continuous_candidate else {}),
                  **({'reason': reason} if reason else {})}))
         self.last_sample = tracker_samples[-1]
+        if self.session is not session:
+            return
         for sample in tracker_samples:
-            self.tracker.observe(presentation, sample)
+            tracker.observe(presentation, sample)
         self.seeking = False
         self.speed_changed = False
 
     def _flush_errors(self):
         session = self.session
-        if self.worker is None or session is None or session.cancel.is_set():
+        worker = self.worker
+        session_id = self.session_id
+        if worker is None or session is None or session_id is None or session.cancel.is_set():
             return
         for error in session.take_ad_errors():
-            enqueue_ad_error(self.worker, self.session_id, error)
-            self.manager.sink.emit(Event('ad_error', self.session_id, session.station.uuid,
+            enqueue_ad_error(worker, session_id, error)
+            self.manager.sink.emit(Event('ad_error', session_id, session.station.uuid,
                                          session.source.protocol, 'vast', error.code,
                                          datetime.now(timezone.utc).isoformat(), time.monotonic(),
                                          {'reason': error.reason}))

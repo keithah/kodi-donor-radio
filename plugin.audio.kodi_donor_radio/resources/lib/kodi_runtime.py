@@ -1545,9 +1545,10 @@ def run_plugin(argv):
 
 
 class RelayPlayer(xbmc.Player):
-    def __init__(self, manager, port, fixture_origin=None, network_ads=None):
+    def __init__(self, manager, port, fixture_origin=None, network_ads=None, arbiter=None):
         super().__init__()
         self.manager, self.port, self.owned = manager, port, None
+        self.arbiter = arbiter
         self._item_active = False
         self.network_ads = network_ads
         self.network_token = None
@@ -1632,7 +1633,13 @@ class RelayPlayer(xbmc.Player):
                 item.getMusicInfoTag().setTitle(text(30180))
                 item.setMimeType('audio/mpeg')
                 item.setContentLookup(False)
-            self.play(follow, item)
+            # Chained starts take the same playback arbiter as every other
+            # start, so a map preview in another invocation cannot race the
+            # chain (previews do not advance the selection count).
+            if self.arbiter is not None:
+                self.arbiter.start(lambda: self.play(follow, item))
+            else:
+                self.play(follow, item)
             return
         if self.network_token is None:
             return
@@ -1750,6 +1757,15 @@ class RelayPlayer(xbmc.Player):
             self.ads.on_resume(identity)
 
     def onPlayBackSpeedChanged(self, speed):
+        if self.network_ads is not None and self.network_token is not None:
+            # Sped-up playback is not evidence: taint the network creative
+            # exactly like a seek, or 2x earns quartiles and complete.
+            try:
+                untrusted = float(speed) != 1
+            except (TypeError, ValueError, OverflowError):
+                untrusted = True
+            if untrusted:
+                self.network_ads.seeked(self.network_token)
         identity = self._callback_session()
         if identity is not None: self.ads.on_speed_changed(speed, identity)
 
@@ -1826,7 +1842,8 @@ def run_service():
             _load_network_ads(network_ads)
             server = RelayServer(manager=manager, network_ads=network_ads)
             descriptor = server.start()
-            player = RelayPlayer(manager, descriptor.port, fixture_origin(), network_ads)
+            player = RelayPlayer(manager, descriptor.port, fixture_origin(), network_ads,
+                                 _playback_arbiter())
             publish_descriptor(profile, descriptor)
             while not monitor.abortRequested() and not monitor.settings_changed:
                 if monitor.ad_changed:

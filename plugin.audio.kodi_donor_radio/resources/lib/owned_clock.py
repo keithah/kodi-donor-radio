@@ -585,10 +585,12 @@ class OwnedClockTransport:
             if self.hello is None:
                 self.hello = hello
                 provider.bind_hello(_json(hello[0]))
-            for name,expected in self.commands.items():
+            for name,expected in list(self.commands.items()):
                 if self._read_immutable(name,512)!=expected:
                     raise OwnedTransportError('command_changed')
-            for name,expected in self.gain_commands.items():
+            with self._gain_lock:
+                gain_commands = list(self.gain_commands.items())
+            for name,expected in gain_commands:
                 if self._read_immutable(name,2048)!=expected:
                     raise OwnedTransportError('gain_command_changed')
             st = os.stat('native.jsonl',dir_fd=self.fd,follow_symlinks=False)
@@ -620,13 +622,15 @@ class OwnedClockTransport:
                 if kind=='clock_sample' or (isinstance(kind,str) and kind.startswith('hal_')):
                     result.append(provider.ingest(line))
             return tuple(result)
-        except (OSError,ValueError,UnicodeError,RecursionError,OwnedTransportError) as exc:
+        except (OSError,ValueError,UnicodeError,RecursionError,RuntimeError,OwnedTransportError) as exc:
             self.failed = True
             provider.retire('transport_invalid')
             raise OwnedTransportError('transport_invalid') from exc
 
     def flush_commands(self, provider):
         """Monitoring loop only. Hidden temp then macOS exclusive atomic rename."""
+        if self.failed:
+            raise OwnedTransportError('transport_retired')
         try:
             self._check_directory()
             for command in provider.pending_commands():
@@ -634,17 +638,26 @@ class OwnedClockTransport:
                 if name in self.commands:
                     continue
                 temp = '.command-'+uuid.uuid4().hex+'.tmp'
-                fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
                 try:
-                    wire = command.wire()
-                    os.fchmod(fd,0o600)
-                    if os.write(fd,wire)!=len(wire):
-                        raise OwnedTransportError('command_short_write')
+                    fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
+                    try:
+                        wire = command.wire()
+                        os.fchmod(fd,0o600)
+                        if os.write(fd,wire)!=len(wire):
+                            raise OwnedTransportError('command_short_write')
+                    finally:
+                        os.close(fd)
+                    _rename_exclusive(self.fd,temp,name)
+                    temp = None
                 finally:
-                    os.close(fd)
-                _rename_exclusive(self.fd,temp,name)
+                    if temp is not None:
+                        try:
+                            os.unlink(temp,dir_fd=self.fd)
+                        except OSError:
+                            pass
                 self.commands[name] = self._read_immutable(name,512)
         except (OSError,ValueError,OwnedTransportError) as exc:
+            self.failed = True
             provider.retire('command_transport_invalid')
             raise OwnedTransportError('command_transport_invalid') from exc
 
@@ -670,15 +683,23 @@ class OwnedClockTransport:
                     raise OwnedTransportError('gain_sequence_or_binding')
                 name = 'gain-%06d.json' % command.revision
                 temp = '.gain-'+uuid.uuid4().hex+'.tmp'
-                fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
                 try:
-                    wire = command.wire()
-                    os.fchmod(fd,0o600)
-                    if len(wire)>2048 or os.write(fd,wire)!=len(wire):
-                        raise OwnedTransportError('gain_short_write')
+                    fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
+                    try:
+                        wire = command.wire()
+                        os.fchmod(fd,0o600)
+                        if len(wire)>2048 or os.write(fd,wire)!=len(wire):
+                            raise OwnedTransportError('gain_short_write')
+                    finally:
+                        os.close(fd)
+                    _rename_exclusive(self.fd,temp,name)
+                    temp = None
                 finally:
-                    os.close(fd)
-                _rename_exclusive(self.fd,temp,name)
+                    if temp is not None:
+                        try:
+                            os.unlink(temp,dir_fd=self.fd)
+                        except OSError:
+                            pass
                 self.gain_commands[name] = self._read_immutable(name,2048)
             except (OSError,ValueError,OwnedTransportError) as exc:
                 self.failed = True

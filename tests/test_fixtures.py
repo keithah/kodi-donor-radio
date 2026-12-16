@@ -34,6 +34,14 @@ def test_fixture_schedules_match_expected_observations():
         assert events == module.expected(scenario)
 
 
+def test_fixture_server_rejects_non_loopback_bind(tmp_path):
+    spec = importlib.util.spec_from_file_location('fixture_server', TOOLS / 'fixture_server.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with pytest.raises(ValueError):
+        module.make_server(tmp_path, host='0.0.0.0', port=0)
+
+
 def test_mp3_frame_payload_strips_id3_footer_and_v1_and_rejects_invalid_tags(tmp_path):
     spec = importlib.util.spec_from_file_location('fixture_server', TOOLS / 'fixture_server.py')
     module = importlib.util.module_from_spec(spec)
