@@ -570,6 +570,7 @@ def test_first_normal_rate_after_non_normal_sample_cannot_backfill():
 
 def test_observe_interrupt_finish_are_serialized_across_threads():
     instance, _, queued = tracker()
+    assert isinstance(instance._lock, type(threading.RLock()))
     view = presentation()
     errors = []
     def hammer():

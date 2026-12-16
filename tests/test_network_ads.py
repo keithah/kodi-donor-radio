@@ -899,14 +899,22 @@ def test_cross_origin_wrapper_does_not_receive_device_headers():
     assert 'X-Device-IP' not in inner and 'X-Device-User-Agent' not in inner
 
 
-def test_pod_truncation_at_byte_budget_reports_and_fires_error(monkeypatch):
+def test_pod_truncation_at_byte_budget_is_diagnostic_only(monkeypatch):
     import network_ads
     monkeypatch.setattr(network_ads, '_MAX_RETAINED_BYTES', 4000)
     svc, client, clock, events = service(inline('a', '1'), inline('b', '2'))
     items = svc.prepare(STATION, threading.Event())
     assert len(items) == 1
-    assert any(e.details.get('event') == 'creative_error' for e in events)
+    assert any(e.details.get('event') == 'pod_truncated' for e in events)
     assert 'https://t.example/err?c=403&a=b' not in beacons(svc, client)
+    svc.close()
+
+
+def test_error_beacon_fan_out_is_capped():
+    svc, client, clock, events = service(inline('a', '1'))
+    svc._fire_errors(['https://t.example/e{}?c=%5BERRORCODE%5D'.format(i) for i in range(100)],
+                     403, station='station-uuid')
+    assert len(beacons(svc, client)) == 32
     svc.close()
 
 

@@ -294,18 +294,22 @@ def _duration(text):
 
 
 def _capped_urls(values):
-    """Distinct URLs in order, capped so one XML cannot fan out unbounded beacons."""
-    return tuple(dict.fromkeys(values))[:_MAX_URLS_PER_EVENT]
+    """Distinct URLs capped so one XML cannot fan out unbounded beacons.
+
+    The last entries win: wrappers are collected before the InLine ad they
+    wrap, so the playing ad's own URLs survive the cap.
+    """
+    return tuple(dict.fromkeys(values))[-_MAX_URLS_PER_EVENT:]
 
 
 def _capped_tracking(tracking):
     counts, capped = {}, []
-    for event, url in dict.fromkeys(tracking):
+    for event, url in reversed(tuple(dict.fromkeys(tracking))):
         if counts.get(event, 0) >= _MAX_URLS_PER_EVENT:
             continue
         counts[event] = counts.get(event, 0) + 1
         capped.append((event, url))
-    return tuple(capped)
+    return tuple(reversed(capped))
 
 
 def _linear_tracking(linear, base):
@@ -637,7 +641,7 @@ class NetworkAdService:
                     # Pod truncated at the retained-bytes budget: a local
                     # policy decision after a successful download, so it is
                     # a diagnostic only — no VAST error beacon for it.
-                    self._emit({'event': 'creative_error', 'station': station.uuid, 'code': 403})
+                    self._emit({'event': 'pod_truncated', 'station': station.uuid})
                     break
             except Cancelled:
                 raise

@@ -225,6 +225,18 @@ class _Handler(BaseHTTPRequestHandler):
             result['adaptive_playback_url'] = session.adaptive_playback_url
         if session.continuous_playback_url is not None:
             result['continuous_playback_url'] = session.continuous_playback_url
+        # A control client that already abandoned this request (cancelled
+        # plugin invocation) has half-closed the socket; do not publish an
+        # orphan session nobody will play. Checked before the reply, while
+        # a healthy client is still waiting for it.
+        try:
+            abandoned = (bool(select.select([self.connection], [], [], 0)[0])
+                         and not self.connection.recv(1, socket.MSG_PEEK))
+        except OSError:
+            abandoned = True
+        if abandoned:
+            self.server.relay.manager.stop(session.id)
+            return
         try:
             self._reply(201, result)
         except OSError:
