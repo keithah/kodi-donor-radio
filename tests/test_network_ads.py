@@ -910,6 +910,14 @@ def test_pod_truncation_at_byte_budget_is_diagnostic_only(monkeypatch):
     svc.close()
 
 
+def test_url_cap_keeps_last_occurrence_of_duplicated_urls():
+    from network_ads import _capped_urls
+    values = ['https://t.example/shared'] + ['https://t.example/b%d' % i for i in range(32)] \
+        + ['https://t.example/shared']
+    capped = _capped_urls(values)
+    assert len(capped) == 32 and capped[-1] == 'https://t.example/shared'
+
+
 def test_error_beacon_fan_out_is_capped():
     svc, client, clock, events = service(inline('a', '1'))
     svc._fire_errors(['https://t.example/e{}?c=%5BERRORCODE%5D'.format(i) for i in range(100)],

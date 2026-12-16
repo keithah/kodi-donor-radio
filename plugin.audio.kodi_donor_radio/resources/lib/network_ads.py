@@ -293,18 +293,26 @@ def _duration(text):
     return value if math.isfinite(value) and 0 < value <= _MAX_DURATION else None
 
 
+def _distinct_last(values):
+    """Distinct values ordered by their last occurrence."""
+    last = {}
+    for index, value in enumerate(values):
+        last[value] = index
+    return [value for value, _ in sorted(last.items(), key=lambda item: item[1])]
+
+
 def _capped_urls(values):
     """Distinct URLs capped so one XML cannot fan out unbounded beacons.
 
     The last entries win: wrappers are collected before the InLine ad they
     wrap, so the playing ad's own URLs survive the cap.
     """
-    return tuple(dict.fromkeys(values))[-_MAX_URLS_PER_EVENT:]
+    return tuple(_distinct_last(values))[-_MAX_URLS_PER_EVENT:]
 
 
 def _capped_tracking(tracking):
     counts, capped = {}, []
-    for event, url in reversed(tuple(dict.fromkeys(tracking))):
+    for event, url in reversed(_distinct_last(tracking)):
         if counts.get(event, 0) >= _MAX_URLS_PER_EVENT:
             continue
         counts[event] = counts.get(event, 0) + 1
@@ -584,7 +592,7 @@ class NetworkAdService:
 
     def _fire_errors(self, urls, code, token='', station=''):
         headers = self._headers()
-        for url in tuple(dict.fromkeys(urls))[-_MAX_URLS_PER_EVENT:]:
+        for url in _distinct_last(urls)[-_MAX_URLS_PER_EVENT:]:
             self._beacons.send({'token': token, 'station': station, 'event': 'error', 'code': code},
                                expand_macros(url, error_code=code), headers)
 
