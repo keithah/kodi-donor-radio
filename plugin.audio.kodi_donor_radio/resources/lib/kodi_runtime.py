@@ -1635,9 +1635,20 @@ class RelayPlayer(xbmc.Player):
                 item.setContentLookup(False)
             # Chained starts take the same playback arbiter as every other
             # start, so a map preview in another invocation cannot race the
-            # chain (previews do not advance the selection count).
+            # chain (previews do not advance the selection count). The
+            # single-pass form never parks this service loop behind a stop
+            # handoff, and the selection is rechecked under the arbiter lock
+            # at the moment of play.
             if self.arbiter is not None:
-                self.arbiter.start(lambda: self.play(follow, item))
+                started = self.arbiter.start_if_available(
+                    lambda: self.manager.selection_count() == self._network_generation,
+                    lambda: self.play(follow, item))
+                if started is None:
+                    pending = self.network_ads.token_for(follow)
+                    if pending is not None:
+                        self.network_ads.finish(pending, 'switched')
+                    self.network_token = None
+                    self._network_waiting = None
             else:
                 self.play(follow, item)
             return

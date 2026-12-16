@@ -18,9 +18,9 @@ def _unsafe_embedded_ipv4(address):
     if address.sixtofour is not None and not address.sixtofour.is_global:
         return True
     # ISATAP interface identifiers embed an IPv4 in the low 32 bits behind
-    # the 0:5efe: prefix; a tunnel host would route to that IPv4.
+    # the 0:5efe:/0200:5efe: prefix; a tunnel host would route to that IPv4.
     interface_id = int(address) & ((1 << 64) - 1)
-    if interface_id >> 32 == 0x5efe:
+    if (interface_id >> 32) & 0xfdffffff == 0x5efe:
         return not ipaddress.ip_address(interface_id & 0xffffffff).is_global
     # Teredo embeds both the server and client; neither may target a local network.
     return address.teredo is not None and any(not value.is_global for value in address.teredo)

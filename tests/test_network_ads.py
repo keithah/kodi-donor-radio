@@ -880,6 +880,34 @@ def test_tracking_urls_per_event_are_capped():
     assert len(resolved.impressions) == 32
 
 
+def test_cross_origin_wrapper_does_not_receive_device_headers():
+    def wrapper(uri):
+        return ('<Ad id="w" sequence="1"><Wrapper><VASTAdTagURI><![CDATA[%s]]>'
+                '</VASTAdTagURI></Wrapper></Ad>' % uri)
+    headers = {'X-Device-IP': '8.8.8.8', 'X-Device-User-Agent': 'Kodi/21.3'}
+    same = FakeClient({'https://ssp.example/inner': (200, vast(inline('a', '1'))),
+                       'https://ssp.example': (200, vast(wrapper('https://ssp.example/inner')))})
+    NetworkVastResolver(same).resolve('https://ssp.example/tag', dict(headers), threading.Event())
+    inner = dict(same.requests[-1][1])
+    assert inner.get('X-Device-IP') == '8.8.8.8'
+    cross = FakeClient({'https://ssp.example': (200, vast(wrapper('https://other.example/inner'))),
+                        'https://other.example': (200, vast(inline('a', '1')))})
+    NetworkVastResolver(cross).resolve('https://ssp.example/tag', dict(headers), threading.Event())
+    inner = dict(cross.requests[-1][1])
+    assert 'X-Device-IP' not in inner and 'X-Device-User-Agent' not in inner
+
+
+def test_pod_truncation_at_byte_budget_reports_and_fires_error(monkeypatch):
+    import network_ads
+    monkeypatch.setattr(network_ads, '_MAX_RETAINED_BYTES', 4000)
+    svc, client, clock, events = service(inline('a', '1'), inline('b', '2'))
+    items = svc.prepare(STATION, threading.Event())
+    assert len(items) == 1
+    assert any(e.details.get('event') == 'creative_error' for e in events)
+    assert 'https://t.example/err?c=403&a=b' in beacons(svc, client)
+    svc.close()
+
+
 def test_concurrent_finish_fires_error_beacon_once():
     svc, client, clock, events = service(inline('a', '1'))
     [item] = svc.prepare(STATION, threading.Event())

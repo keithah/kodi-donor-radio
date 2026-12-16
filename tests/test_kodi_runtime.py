@@ -853,8 +853,10 @@ def test_chained_ad_start_goes_through_the_arbiter(kodi):
     finished=[]
     class Arbiter:
         def __init__(self): self.calls=0
-        def start(self, callback):
-            self.calls+=1; callback()
+        def start_if_available(self, can_start, callback):
+            self.calls+=1
+            if not can_start(): return None
+            callback(); return 'intent'
     arbiter=Arbiter()
     def finish(token, reason):
         finished.append((token, reason))
@@ -869,6 +871,27 @@ def test_chained_ad_start_goes_through_the_arbiter(kodi):
     player.playing=False; player.onPlayBackEnded()
     player.sample_ads()
     assert arbiter.calls==1 and played==[base+'b'*48+'.mp3']
+
+
+def test_chained_ad_dropped_when_stop_handoff_pending(kodi):
+    runtime,_,_=kodi
+    base='http://127.0.0.1:32123/network-ads/'
+    finished=[]
+    class Arbiter:
+        def start_if_available(self, can_start, callback): return None  # Stop pending.
+    def finish(token, reason):
+        finished.append((token, reason))
+        return base+'b'*48+'.mp3' if token=='a'*48 else None
+    network=SimpleNamespace(
+        token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
+        finish=finish, observe=lambda *args: None, forget_first=lambda: None, selection_for=lambda token: None)
+    player=runtime.RelayPlayer(SimpleNamespace(stop=lambda _: None, selection_count=lambda: 0),32123,
+                                network_ads=network, arbiter=Arbiter())
+    played=[]; player.play=lambda url, item=None: played.append(url)
+    player.playing=True; player.file=base+'a'*48+'.mp3'; player.onAVStarted()
+    player.playing=False; player.onPlayBackEnded()
+    player.sample_ads()
+    assert played==[] and finished[-1]==('b'*48,'switched') and player.network_token is None
 
 
 @pytest.mark.parametrize('recover', [True, False])

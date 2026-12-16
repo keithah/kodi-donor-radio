@@ -25,7 +25,7 @@ from xml.etree import ElementTree as ET
 
 from ad_tracking import _CancelOrStop
 from continuous_splice import parse_mp3_header
-from http_client import Cancelled, ResponseTooLarge, read_bounded
+from http_client import CROSS_ORIGIN_STRIP, Cancelled, ResponseTooLarge, read_bounded
 from models import Event
 from url_policy import origin
 
@@ -355,6 +355,10 @@ class NetworkVastResolver:
     def resolve(self, url, headers, cancel, max_ads=1):
         deadline = time.monotonic() + self.timeout
         try:
+            tag_origin = origin(url)
+        except ValueError:
+            tag_origin = None
+        try:
             root, base = self._fetch(url, headers, cancel, deadline)
         except (Cancelled, NetworkAdError):
             raise
@@ -371,7 +375,8 @@ class NetworkVastResolver:
         result = []
         for index, ad in enumerate(chosen):
             try:
-                result.append(self._ad(ad, base, headers, cancel, deadline, index + 1, [], [], [], 0))
+                result.append(self._ad(ad, base, headers, cancel, deadline, index + 1, [], [], [], 0,
+                                       tag_origin))
             except NetworkAdError as error:
                 if not result and len(chosen) == 1:
                     raise
@@ -379,7 +384,8 @@ class NetworkVastResolver:
                 result.append(error)
         return result
 
-    def _ad(self, ad, base, headers, cancel, deadline, sequence, impressions, errors, tracking, depth):
+    def _ad(self, ad, base, headers, cancel, deadline, sequence, impressions, errors, tracking, depth,
+            tag_origin=None):
         wrapper, inline = _one(ad, 'Wrapper'), _one(ad, 'InLine')
         container = inline if inline is not None else wrapper
         if container is None:
@@ -394,15 +400,17 @@ class NetworkVastResolver:
             if target is None:
                 raise NetworkAdError(301, 'Invalid wrapper URI', errors)
             # Device-identifying headers belong to the tag origin; a wrapper
-            # on another origin does not receive them.
+            # on another origin does not receive them. (Compared to the
+            # original tag URL, not the previous hop: a redirect may already
+            # have moved the chain to the wrapper's origin.)
             target_headers = headers
             try:
-                same_origin = origin(target) == origin(base)
+                same_origin = tag_origin is not None and origin(target) == tag_origin
             except ValueError:
                 same_origin = False
             if not same_origin:
                 target_headers = {key: value for key, value in headers.items()
-                                  if key.lower() not in ('x-device-ip', 'x-device-user-agent')}
+                                  if key.lower() not in CROSS_ORIGIN_STRIP}
             try:
                 root, next_base = self._fetch(target, target_headers, cancel, deadline)
             except Cancelled:
@@ -418,7 +426,7 @@ class NetworkVastResolver:
                                                    for e in _children(root, 'Error')) if u]
                 raise NetworkAdError(303, 'VAST wrapper returned no ad', errors)
             return self._ad(inner[0], next_base, target_headers, cancel, deadline, sequence,
-                            impressions, errors, tracking, depth + 1)
+                            impressions, errors, tracking, depth + 1, tag_origin)
         for creatives in _children(inline, 'Creatives'):
             for creative in _children(creatives, 'Creative'):
                 linear = _one(creative, 'Linear')
@@ -626,7 +634,11 @@ class NetworkAdService:
                 if not looks_like_mp3(data):
                     raise NetworkAdError(403, 'Creative is not MP3')
                 if prepared_bytes + len(data) > _MAX_RETAINED_BYTES:
-                    break  # Pod truncated at the retained-bytes budget.
+                    # Pod truncated at the retained-bytes budget; say so in
+                    # diagnostics and fire this creative's error URLs.
+                    self._emit({'event': 'creative_error', 'station': station.uuid, 'code': 403})
+                    self._fire_errors(ad.error_urls, 403, station=station.uuid)
+                    break
             except Cancelled:
                 raise
             except Exception as error:

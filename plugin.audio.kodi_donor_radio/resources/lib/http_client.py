@@ -14,6 +14,10 @@ from url_policy import UrlPolicy, origin
 CHUNK_BYTES = 64 * 1024
 BODY_BYTES = 1024 * 1024
 USER_AGENT = 'kodi-donor-radio/0.1.0'
+# Headers that must not leak to a different origin on redirect/wrapper hops.
+CROSS_ORIGIN_STRIP = frozenset({
+    'authorization', 'proxy-authorization', 'cookie', 'cookie2', 'referer',
+    'x-device-ip', 'x-device-user-agent'})
 # getaddrinfo cannot be interrupted; cap abandoned system resolver calls.
 _DNS_SLOTS = threading.BoundedSemaphore(8)
 
@@ -248,9 +252,8 @@ class HttpClient:
             except ValueError:
                 raise HttpError('Invalid redirect') from None
             if cross_origin:
-                outgoing = {k: v for k, v in outgoing.items() if k.lower() not in
-                            ('authorization', 'proxy-authorization', 'cookie', 'cookie2', 'referer',
-                             'x-device-ip', 'x-device-user-agent')}
+                outgoing = {k: v for k, v in outgoing.items()
+                            if k.lower() not in CROSS_ORIGIN_STRIP}
             url = next_url
         raise HttpError('Excessive redirects')
 

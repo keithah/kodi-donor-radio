@@ -137,7 +137,7 @@ def test_unsafe_urls_are_rejected(url):
     '64:ff9b::a00:1', '64:ff9b::808:808', '64:ff9b:1::a00:1',
     '::ffff:8.8.8.8', '2002:c0a8:101::',
     # ISATAP: public prefix, interface identifier embedding 127.0.0.1.
-    '2001:4860:4860::5efe:7f00:1',
+    '2001:4860:4860::5efe:7f00:1', '2001:4860:4860::200:5efe:7f00:1',
     # Teredo: public server/private client, then private server/public client.
     '2001:0:808:808:0:ffff:f5ff:fffe',
     '2001:0:a00:1:0:ffff:f7f7:f7f7',

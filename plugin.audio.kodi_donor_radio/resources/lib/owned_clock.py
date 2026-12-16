@@ -629,13 +629,16 @@ class OwnedClockTransport:
 
     def flush_commands(self, provider):
         """Monitoring loop only. Hidden temp then macOS exclusive atomic rename."""
-        if self.failed:
-            raise OwnedTransportError('transport_retired')
         try:
             self._check_directory()
             for command in provider.pending_commands():
                 name = 'command-%06d.txt' % command.revision
                 if name in self.commands:
+                    continue
+                if self.failed and command.state != 'stop':
+                    # A retired transport publishes nothing further except the
+                    # final stop, which must always reach the native helper
+                    # even after an earlier transport failure.
                     continue
                 temp = '.command-'+uuid.uuid4().hex+'.tmp'
                 try:

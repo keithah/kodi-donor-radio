@@ -876,6 +876,8 @@ class RelayServer:
                 connection.close()
             for worker in workers:
                 worker.join(max(0, deadline - time.monotonic()))
+            if not workers:
+                time.sleep(.01)  # Spawning worker has not registered yet.
         self._server.server_close()
         self._thread.join(max(0, deadline - time.monotonic()))
         self._server = None
