@@ -253,6 +253,7 @@ class KodiAdPlayback:
         # session's objects at any point; snapshot after the identity checks
         # and use only the snapshot from here on.
         tracker = self.tracker
+        mapper = self.mapper
         if presentation is None or tracker is None:
             return
         now = time.monotonic()
@@ -270,32 +271,32 @@ class KodiAdPlayback:
                              self._continuous_route_matches(self._continuous_playback_url))
             if self.session is not session:
                 return
-            if not route_matches and hasattr(self.mapper, 'invalidate'):
-                self.mapper.invalidate('continuous_route_changed')
+            if not route_matches and hasattr(mapper, 'invalidate'):
+                mapper.invalidate('continuous_route_changed')
             if self._continuous_playback_url is not None and (
                     revision != self._observation_revision or self.session is not session
                     or self.manager.get(session.id) is not session or session.cancel.is_set()
                     or not 0 <= time.monotonic() - now <= MAX_GAP):
-                if hasattr(self.mapper, 'invalidate'):
-                    self.mapper.invalidate('continuous_observation_changed')
+                if hasattr(mapper, 'invalidate'):
+                    mapper.invalidate('continuous_observation_changed')
                 route_matches = False
             if (self._continuous_playback_url is not None and self._continuous_qualified
-                    and self._av_started and not self.mapper.startup_pending and caching):
+                    and self._av_started and not mapper.startup_pending and caching):
                 # Recovery can change the relationship between rendered audio
                 # and Kodi's clock, including while pause/resume re-arms the
                 # progress gate. Only a new session can qualify again.
                 self._continuous_qualified = False
-                self.mapper.invalidate('continuous_clock_cache')
-            position = (self.mapper(session, presentation, clock)
-                        if route_matches and self.mapper and clock is not None else None)
+                mapper.invalidate('continuous_clock_cache')
+            position = (mapper(session, presentation, clock)
+                        if route_matches and mapper and clock is not None else None)
             mapped = position is not None and math.isfinite(position) and position >= 0
         except (RuntimeError, ValueError, TypeError, OverflowError):
             if (self.session is session and self._continuous_qualified
-                    and self.mapper is not None and not self.mapper.startup_pending):
+                    and mapper is not None and not mapper.startup_pending):
                 # An unavailable read can hide the very buffering transition
                 # that revokes the clock contract. Recovery cannot prove it away.
                 self._continuous_qualified = False
-                self.mapper.invalidate('continuous_observation_unavailable')
+                mapper.invalidate('continuous_observation_unavailable')
                 tracker.interrupt()
             playing, position, mapped, caching = False, None, False, True
         if self.session is not session:
@@ -307,7 +308,7 @@ class KodiAdPlayback:
         tracker_samples = [raw_sample]
         tracking_enabled = (mapped and playing and not self.paused and
                             not self.seeking and not caching)
-        if self.mapper is not None and not self._clock_ready:
+        if mapper is not None and not self._clock_ready:
             tracking_enabled = False
             # Kodi can report zero before a startup clock reset. Buffer only two
             # consecutive usable samples so that reset cannot emit early beacons.
@@ -319,8 +320,8 @@ class KodiAdPlayback:
                     advance = raw_sample.position_seconds - first.position_seconds
                     if (0 < elapsed <= MAX_GAP and 0 < advance <= elapsed + START_TOLERANCE):
                         self._clock_ready = True
-                        if hasattr(self.mapper, 'confirm_startup'):
-                            self.mapper.confirm_startup()
+                        if hasattr(mapper, 'confirm_startup'):
+                            mapper.confirm_startup()
                         tracking_enabled = True
                         # Confirm progress, but do not retroactively track from
                         # the first sample: a reset can occur between polls.
@@ -355,10 +356,10 @@ class KodiAdPlayback:
         # Preserve the mapped position in speed evidence so the tracker can
         # taint placements crossed at an untrusted rate.
         tracking_enabled = tracking_enabled and self.speed == 1 and not self.speed_changed
-        reason = getattr(self.mapper, 'reason', None)
+        reason = getattr(mapper, 'reason', None)
         continuous_candidate = self._continuous_playback_url is not None
         qualified = (continuous_candidate and self._continuous_qualified and self._av_started
-                     and getattr(self.mapper, 'valid', False))
+                     and getattr(mapper, 'valid', False))
         if continuous_candidate and not qualified:
             # Keep the candidate visible for captured-audio comparison while
             # giving the success tracker no mapped playback evidence.
@@ -366,7 +367,7 @@ class KodiAdPlayback:
             tracker_samples = [PlaybackSample(self.session_id, 0.0, now, playing,
                                               self.paused, self.seeking, False, caching,
                                               self.speed, self.speed_changed)]
-            reason = (reason or getattr(self.mapper, 'pending_reason', None) or
+            reason = (reason or getattr(mapper, 'pending_reason', None) or
                       ('continuous_clock_unaccepted' if mapped else 'continuous_clock_unavailable'))
         self.manager.sink.emit(Event(
             'ad_clock_sample', self.session_id, session.station.uuid,

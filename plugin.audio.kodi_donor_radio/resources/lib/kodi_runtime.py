@@ -1644,10 +1644,15 @@ class RelayPlayer(xbmc.Player):
                 def _play_chained():
                     played.append(True)
                     self.play(follow, item)
+                def _can_chain():
+                    if self.manager.selection_count() != self._network_generation:
+                        return False
+                    try:
+                        return not self.isPlaying()
+                    except RuntimeError:
+                        return False
                 try:
-                    started = self.arbiter.start_if_available(
-                        lambda: self.manager.selection_count() == self._network_generation,
-                        _play_chained)
+                    started = self.arbiter.start_if_available(_can_chain, _play_chained)
                 except OSError:
                     # Arbiter lock file trouble drops the chain, never the
                     # service — unless play() already ran, in which case the
