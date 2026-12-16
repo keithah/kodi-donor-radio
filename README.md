@@ -170,7 +170,8 @@ playback error before start sends the Error URL with code 405. Fetching or
 caching a creative never counts as an impression. Each beacon is attempted at
 most once, without retries; if the beacon queue is full it is dropped (recorded
 as `dropped` with diagnostics on). Beacons go from the listener's device with Kodi's `User-Agent`; the
-`X-Device-*` headers go only to the ad request and its wrappers. With diagnostics on, `events.jsonl` records each beacon's
+`X-Device-*` headers go only to the ad request and same-origin wrappers;
+cross-origin hops (redirects or wrappers) do not receive them. With diagnostics on, `events.jsonl` records each beacon's
 target, observed player position, HTTP outcome and latency (never its URL).
 
 ## Controlled VAST status

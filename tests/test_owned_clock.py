@@ -269,9 +269,11 @@ def test_failed_command_publication_leaks_no_temp_and_fails_fast(tmp_path):
     target=tmp_path/NONCE/'command-000001.txt';target.write_bytes(b'retained');target.chmod(0o600)
     with pytest.raises(clock.OwnedTransportError):tr.flush_commands(p)
     assert list((tmp_path/NONCE).glob('*.tmp'))==[] and tr.failed
-    # Non-stop commands are skipped once failed; the final stop still goes out
-    # (the monitor's retire -> control('stop') -> flush recovery path).
-    p.control('stop',BASE+100); tr.flush_commands(p)
+    # The blocked first command still fails, but the final stop is attempted
+    # in the same flush and reaches disk (the monitor's retire ->
+    # control('stop') -> flush recovery path).
+    p.control('stop',BASE+100)
+    with pytest.raises(clock.OwnedTransportError): tr.flush_commands(p)
     stop_file=tmp_path/NONCE/'command-000002.txt'
     assert ' stop ' in stop_file.read_text()
     assert list((tmp_path/NONCE).glob('*.tmp'))==[]

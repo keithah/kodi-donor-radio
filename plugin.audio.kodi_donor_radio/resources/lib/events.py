@@ -28,7 +28,7 @@ _CREDENTIAL_KEYS = (
 )
 # Session/resource IDs are bearer capability tokens for the loopback relay
 # media URLs; diagnostics keep only a correlation hash of them.
-_ID_FIELDS = ("session_id", "rendition_id", "token")
+_ID_FIELDS = ("session_id", "rendition_id")
 
 
 def _opaque_id(value):

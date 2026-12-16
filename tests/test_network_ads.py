@@ -153,6 +153,8 @@ def test_resolver_no_fill_and_unsupported_media():
 def test_mp3_sniffing():
     assert looks_like_mp3(MP3)
     assert looks_like_mp3(b'\xff\xfb\x90\x64' + b'\0' * 413 + b'\xff\xfb\x90\x64' + b'\0' * 10)
+    assert looks_like_mp3(b'\xff\xfb\x90\x64' + b'\0' * 413)  # Exact single frame.
+    assert not looks_like_mp3(b'\xff\xfb\x90\x64' + b'\0' * 413 + b'\xff\xf3\x90\x64' + b'\0' * 10)
     assert not looks_like_mp3(b'\xff\xfb\x90\x64' + b'\0' * 10)
     assert not looks_like_mp3(b'<html>not audio</html>')
     assert not looks_like_mp3(b'<html>\xff\xfb\x90\x00' + b'x' * 2000 + b'</html>')

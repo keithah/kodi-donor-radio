@@ -631,34 +631,41 @@ class OwnedClockTransport:
         """Monitoring loop only. Hidden temp then macOS exclusive atomic rename."""
         try:
             self._check_directory()
+            first_error = None
             for command in provider.pending_commands():
                 name = 'command-%06d.txt' % command.revision
                 if name in self.commands:
                     continue
-                if self.failed and command.state != 'stop':
-                    # A retired transport publishes nothing further except the
-                    # final stop, which must always reach the native helper
-                    # even after an earlier transport failure.
-                    continue
+                # Attempt every pending command in order even after an
+                # earlier failure: a failed rename/readback usually means the
+                # file is already on disk (contiguity preserved), and the
+                # final stop must reach the native helper regardless. The
+                # first error is reported after the loop.
                 temp = '.command-'+uuid.uuid4().hex+'.tmp'
                 try:
-                    fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
                     try:
-                        wire = command.wire()
-                        os.fchmod(fd,0o600)
-                        if os.write(fd,wire)!=len(wire):
-                            raise OwnedTransportError('command_short_write')
-                    finally:
-                        os.close(fd)
-                    _rename_exclusive(self.fd,temp,name)
-                    temp = None
-                finally:
-                    if temp is not None:
+                        fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
                         try:
-                            os.unlink(temp,dir_fd=self.fd)
-                        except OSError:
-                            pass
-                self.commands[name] = self._read_immutable(name,512)
+                            wire = command.wire()
+                            os.fchmod(fd,0o600)
+                            if os.write(fd,wire)!=len(wire):
+                                raise OwnedTransportError('command_short_write')
+                        finally:
+                            os.close(fd)
+                        _rename_exclusive(self.fd,temp,name)
+                        temp = None
+                    finally:
+                        if temp is not None:
+                            try:
+                                os.unlink(temp,dir_fd=self.fd)
+                            except OSError:
+                                pass
+                    self.commands[name] = self._read_immutable(name,512)
+                except (OSError,ValueError,OwnedTransportError) as exc:
+                    if first_error is None:
+                        first_error = exc
+            if first_error is not None:
+                raise first_error
         except (OSError,ValueError,OwnedTransportError) as exc:
             self.failed = True
             provider.retire('command_transport_invalid')

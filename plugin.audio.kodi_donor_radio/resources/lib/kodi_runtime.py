@@ -1640,9 +1640,12 @@ class RelayPlayer(xbmc.Player):
             # handoff, and the selection is rechecked under the arbiter lock
             # at the moment of play.
             if self.arbiter is not None:
-                started = self.arbiter.start_if_available(
-                    lambda: self.manager.selection_count() == self._network_generation,
-                    lambda: self.play(follow, item))
+                try:
+                    started = self.arbiter.start_if_available(
+                        lambda: self.manager.selection_count() == self._network_generation,
+                        lambda: self.play(follow, item))
+                except OSError:
+                    started = None  # Arbiter lock file trouble drops the chain, never the service.
                 if started is None:
                     pending = self.network_ads.token_for(follow)
                     if pending is not None:

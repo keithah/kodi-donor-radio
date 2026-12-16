@@ -368,17 +368,16 @@ class KodiAdPlayback:
                                               self.speed, self.speed_changed)]
             reason = (reason or getattr(self.mapper, 'pending_reason', None) or
                       ('continuous_clock_unaccepted' if mapped else 'continuous_clock_unavailable'))
-        if tracker is not None:
-            self.manager.sink.emit(Event(
-                'ad_clock_sample', self.session_id, session.station.uuid,
-                session.source.protocol, 'kodi_player', 'poll',
-                datetime.now(timezone.utc).isoformat(), now,
-                {'raw_clock': clock, 'mapped_position': position if mapped else None,
-                 'mapped': mapped, 'tracking_enabled': tracking_enabled,
-                 'playing': playing, 'paused': self.paused,
-                 'seeking': self.seeking, 'caching': caching,
-                 **({'candidate_only': not qualified} if continuous_candidate else {}),
-                 **({'reason': reason} if reason else {})}))
+        self.manager.sink.emit(Event(
+            'ad_clock_sample', self.session_id, session.station.uuid,
+            session.source.protocol, 'kodi_player', 'poll',
+            datetime.now(timezone.utc).isoformat(), now,
+            {'raw_clock': clock, 'mapped_position': position if mapped else None,
+             'mapped': mapped, 'tracking_enabled': tracking_enabled,
+             'playing': playing, 'paused': self.paused,
+             'seeking': self.seeking, 'caching': caching,
+             **({'candidate_only': not qualified} if continuous_candidate else {}),
+             **({'reason': reason} if reason else {})}))
         self.last_sample = tracker_samples[-1]
         if self.session is not session:
             return

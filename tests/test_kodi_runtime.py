@@ -894,6 +894,30 @@ def test_chained_ad_dropped_when_stop_handoff_pending(kodi):
     assert played==[] and finished[-1]==('b'*48,'switched') and player.network_token is None
 
 
+def test_chained_ad_dropped_when_selection_moves_under_the_arbiter_lock(kodi):
+    runtime,_,_=kodi
+    base='http://127.0.0.1:32123/network-ads/'
+    finished=[]; selections=[0]
+    class Arbiter:
+        def start_if_available(self, can_start, callback):
+            selections[0]+=1  # A newer selection lands before the lock check.
+            if not can_start(): return None
+            callback(); return 'intent'
+    def finish(token, reason):
+        finished.append((token, reason))
+        return base+'b'*48+'.mp3' if token=='a'*48 else None
+    network=SimpleNamespace(
+        token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
+        finish=finish, observe=lambda *args: None, forget_first=lambda: None, selection_for=lambda token: None)
+    player=runtime.RelayPlayer(SimpleNamespace(stop=lambda _: None, selection_count=lambda: selections[0]),32123,
+                                network_ads=network, arbiter=Arbiter())
+    played=[]; player.play=lambda url, item=None: played.append(url)
+    player.playing=True; player.file=base+'a'*48+'.mp3'; player.onAVStarted()
+    player.playing=False; player.onPlayBackEnded()
+    player.sample_ads()
+    assert played==[] and finished[-1]==('b'*48,'switched')
+
+
 @pytest.mark.parametrize('recover', [True, False])
 def test_service_error_remains_responsive_without_modal_dialog(kodi,monkeypatch,recover):
     runtime,state,profile=kodi
