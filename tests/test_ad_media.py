@@ -511,3 +511,11 @@ def test_aggregate_parallel_preparation_is_bounded(tmp_path, monkeypatch):
     assert not worker.is_alive()
     first.close()
     second.close()
+
+
+def test_header_only_adts_frames_are_rejected():
+    # Declared lengths of 7 (no CRC) and 9 (CRC present) carry no AAC payload.
+    with pytest.raises(AdError, match='Truncated AAC frame'):
+        ad_media._frames(b'\xff\xf1\x4c\x80\x00\xff\x00')
+    with pytest.raises(AdError, match='Truncated AAC frame'):
+        ad_media._frames(b'\xff\xf0\x4c\x80\x01\x20\x00\x00\x00')

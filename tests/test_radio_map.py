@@ -79,6 +79,103 @@ def test_clustering_groups_normalized_city_country_and_rounded_coordinates():
     ])))
 
 
+def test_clustering_merges_rows_when_only_one_has_a_country_code():
+    clusters = cluster_cities([
+        station('a', 'Austin', 30.267, -97.743, country='US'),
+        station('b', 'Austin', 30.267, -97.743, country=''),
+    ])
+    assert len(clusters) == 1
+    assert clusters[0].station_count == 2
+    assert clusters[0].country_code == 'US'
+
+
+def test_clustering_groups_rows_when_only_one_has_a_country_name():
+    clusters = cluster_cities([
+        station('a', 'Austin', 30.267, -97.743, country='US'),
+        station('b', 'Austin', 30.267, -97.743, country='US', country_name=''),
+    ])
+    assert len(clusters) == 1
+    assert clusters[0].station_count == 2
+    assert clusters[0].country == 'United States'
+    assert clusters == cluster_cities(list(reversed([
+        station('a', 'Austin', 30.267, -97.743, country='US'),
+        station('b', 'Austin', 30.267, -97.743, country='US', country_name=''),
+    ])))
+
+
+def test_clustering_keeps_conflicting_country_codes_separate():
+    clusters = cluster_cities([
+        station('a', 'Austin', 30.267, -97.743, country='US'),
+        station('b', 'Austin', 30.267, -97.743, country='CA'),
+    ])
+    assert len(clusters) == 2
+    assert {cluster.country_code for cluster in clusters} == {'US', 'CA'}
+
+
+def test_clustering_merged_pin_keeps_the_unmerged_city_id():
+    solo = cluster_cities([station('a', 'Austin', 30.267, -97.743, country='US')])
+    merged = cluster_cities([
+        station('a', 'Austin', 30.267, -97.743, country='US'),
+        station('b', 'Austin', 30.267, -97.743, country=''),
+    ])
+    assert len(merged) == 1
+    assert merged[0].city_id == solo[0].city_id
+
+
+def test_clustering_leaves_ambiguous_name_only_rows_unmerged():
+    clusters = cluster_cities([
+        station('a', 'Brazzaville', 30.267, -97.743, country='US', country_name='Congo'),
+        station('b', 'Brazzaville', 30.267, -97.743, country='CA', country_name='Congo'),
+        station('c', 'Brazzaville', 30.267, -97.743, country='', country_name='Congo'),
+    ])
+    assert len(clusters) == 3
+    assert clusters == cluster_cities(list(reversed([
+        station('a', 'Brazzaville', 30.267, -97.743, country='US', country_name='Congo'),
+        station('b', 'Brazzaville', 30.267, -97.743, country='CA', country_name='Congo'),
+        station('c', 'Brazzaville', 30.267, -97.743, country='', country_name='Congo'),
+    ])))
+
+
+def test_clustering_merges_code_only_and_name_only_rows_through_a_full_row():
+    clusters = cluster_cities([
+        station('a', 'Austin', 30.267, -97.743, country='US', country_name=''),
+        station('b', 'Austin', 30.267, -97.743, country='US'),
+        station('c', 'Austin', 30.267, -97.743, country='', country_name='United States'),
+    ])
+    assert len(clusters) == 1
+    assert clusters[0].station_count == 3
+
+
+def test_clustering_skips_merging_beyond_the_bucket_cap():
+    # One coded group carrying 32 names plus 32 name-only groups is a
+    # 33-group bucket: without the cap every name-only group would merge
+    # into the coded group (one pin); the cap leaves all 33 pins separate.
+    stations = [station('c%d' % i, 'Austin', 30.267, -97.743, country='US',
+                         country_name='Name%d' % i) for i in range(32)]
+    stations += [station('u%d' % i, 'Austin', 30.267, -97.743, country='',
+                          country_name='Name%d' % i) for i in range(32)]
+    clusters = cluster_cities(stations)
+    assert len(clusters) == 33
+    assert clusters == cluster_cities(list(reversed(stations)))
+
+
+def test_clustering_never_merges_on_absent_evidence_alone():
+    # A code-only row next to two mutually incompatible name-only rows has no
+    # positive shared identity with either; merging it into one would be
+    # arbitrary, so all three stay separate pins.
+    clusters = cluster_cities([
+        station('a', 'Austin', 30.267, -97.743, country='US', country_name=''),
+        station('b', 'Austin', 30.267, -97.743, country='', country_name='United States'),
+        station('c', 'Austin', 30.267, -97.743, country='', country_name='Canada'),
+    ])
+    assert len(clusters) == 3
+    assert clusters == cluster_cities(list(reversed([
+        station('a', 'Austin', 30.267, -97.743, country='US', country_name=''),
+        station('b', 'Austin', 30.267, -97.743, country='', country_name='United States'),
+        station('c', 'Austin', 30.267, -97.743, country='', country_name='Canada'),
+    ])))
+
+
 def test_clustering_uses_state_as_region_label_when_city_is_missing():
     station_without_city = station('lagos', '', 6.5244, 3.3792, country='NG',
                                    country_name='Nigeria')

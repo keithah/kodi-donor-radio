@@ -401,3 +401,51 @@ def test_many_attributes_parse_with_bounded_slice_copying():
     assert value[start:end] == 'value1999' and not quoted
     # Count copied characters, not elapsed time: repeated suffix copies are quadratic.
     assert value.copied < len(value) * 2
+
+
+def test_huge_integer_and_duration_fields_fail_closed_as_invalid_playlist():
+    from hls import InvalidPlaylist
+    for text in (
+            '#EXTM3U\n#EXT-X-TARGETDURATION:' + '9' * 400 + '\n#EXTINF:1,\nseg.ts\n',
+            '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:' + '9' * 5000
+            + '\n#EXTINF:1,\nseg.ts\n',
+            '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=' + '9' * 5000 + '\nseg.m3u8\n',
+            '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:1,\n#EXT-X-BYTERANGE:' + '9' * 5000
+            + '\nseg.ts\n',
+            '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:' + '9' * 25 + ',\nseg.ts\n',
+            '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:' + '9' * 308 + ',\nseg.ts\n',
+            '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:0.' + '0' * 70 + '1,\nseg.ts\n'):
+        with pytest.raises(InvalidPlaylist):
+            parse(text)
+
+
+def test_unsigned_64bit_media_sequence_still_parses():
+    parsed = parse('#EXTM3U\n#EXT-X-TARGETDURATION:6\n'
+                   '#EXT-X-MEDIA-SEQUENCE:18446744073709551615\n#EXTINF:1,\nseg.ts\n')
+    assert parsed.media_sequence == 18446744073709551615
+    precise = parse('#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:10.00000000000000000000,\nseg.ts\n')
+    assert precise.segments[0].duration == 10.0
+    from hls import InvalidPlaylist
+    with pytest.raises(InvalidPlaylist):
+        parse('#EXTM3U\n#EXT-X-TARGETDURATION:6\n'
+              '#EXT-X-MEDIA-SEQUENCE:18446744073709551616\n#EXTINF:1,\nseg.ts\n')
+
+
+def test_uri_length_bound_and_del_character():
+    from hls import InvalidPlaylist
+    base = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:1,\n'
+    with pytest.raises(InvalidPlaylist):
+        parse(base + 'seg\x7f.ts\n')
+    prefix = 'https://cdn.example/redirected/live/'
+    uri = 'a' * (8192 - len(prefix) - 3) + '.ts'
+    assert parse(base + uri + '\n').segments[0].uri == prefix + uri
+    with pytest.raises(InvalidPlaylist):
+        parse(base + 'a' + uri + '\n')
+
+
+@pytest.mark.parametrize('cue', ['#EXT-X-CUE-OUT://evil.example/cue.ts',
+                                 '#EXT-X-CUE-OUT-CONT://evil.example/cue.ts'])
+def test_scheme_relative_bare_cue_uri_fails_closed(cue):
+    from hls import UnsupportedPlaylist
+    with pytest.raises(UnsupportedPlaylist):
+        parse('#EXTM3U\n#EXT-X-TARGETDURATION:6\n' + cue + '\n#EXTINF:6,\nseg.aac\n')

@@ -70,7 +70,7 @@ def resolve_station(url, client, cancel):
                 return ResolvedSource(final_url, 'continuous', response, prefix)
             body = read_bounded(response, BODY_BYTES, prefix)
             text = body.decode('utf-8-sig', errors='replace')
-            if '#EXT-X-' in text:
+            if re.search(r'(?m)^#EXT-X-', text):
                 return ResolvedSource(final_url, 'hls')
             if depth >= 3:
                 raise ResolutionError('Playlist indirection limit')

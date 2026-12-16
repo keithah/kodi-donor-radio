@@ -599,3 +599,222 @@ def test_repository_media_fixture_links_continuation_and_same_id_date_range_end(
     assert [e.details['cue_id'] for e in events(sink, 'break_end')] == ['break-1','100']
     # The past DATERANGE start is in-progress evidence, not an invented start.
     assert [e.details['cue_id'] for e in events(sink, 'break_start')] == ['100']
+
+
+def test_observe_many_distinct_dateranges_does_not_rescan_retained_breaks():
+    from collections import OrderedDict
+    body = ''.join('#EXT-X-DATERANGE:ID="b%d",SCTE35-OUT="0xFC01"\n' % i for i in range(8000))
+    p = parse_playlist('#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n' + body +
+                       '#EXTINF:10.0,\nseg.ts\n#EXT-X-ENDLIST\n',
+                       'https://radio.example/live.m3u8')
+    t, sink = tracker()
+    scanned = [0]
+
+    class CountingBreaks(OrderedDict):
+        def values(self):
+            for value in super().values():
+                scanned[0] += 1
+                yield value
+
+    class CountingDict(dict):
+        def values(self):
+            for value in super().values():
+                scanned[0] += 1
+                yield value
+
+        def setdefault(self, key, default=None):
+            if key not in self:
+                self[key] = CountingDict()
+            return self[key]
+
+    t._breaks = CountingBreaks(t._breaks)
+    t._by_scope = CountingDict()
+    t._active_by_scope = CountingDict()
+    t._active_by_rendition = CountingDict()
+    t.observe(p, 'a', 0)
+    # Near-linear: observing 8000 cues scans retained breaks O(1) times per
+    # cue, not once per retained break. Counted operations, not elapsed time.
+    assert scanned[0] < 20000
+    assert len(events(sink, 'cue_observed')) == 8000
+
+
+def test_oversized_scte_payload_is_invalid_evidence_only():
+    t, sink = tracker()
+    payload = '0xFC' + '00' * 5000  # 5001 decoded bytes exceeds the 4098 section bound.
+    t.observe(playlist('#EXT-X-DATERANGE:ID="b",SCTE35-OUT="%s"\n' % payload), 'a', 0)
+    assert not events(sink, 'break_start')
+    assert events(sink, 'cue_observed')[-1].details['classification'] == 'invalid'
+    t.finish('closed')
+    assert not events(sink, 'break_unresolved')
+
+
+def test_break_records_bound_retained_attribute_evidence():
+    t, sink = tracker()
+    t.observe(playlist('#EXT-X-DATERANGE:ID="b",SCTE35-OUT="0xFC01",X-LONG="%s"\n'
+                       % ('x' * 50000)), 'a', 0)
+    assert len(events(sink, 'break_start')) == 1
+    t.finish('closed')
+    unresolved = events(sink, 'break_unresolved')
+    assert len(unresolved) == 1
+    evidence = unresolved[0].evidence
+    assert evidence['ID'] == 'b'
+    assert len(evidence['X-LONG']) == 8200
+    assert evidence['X-LONG'].endswith('…')
+    assert sum(len(key) + len(value) for key, value in evidence.items()) <= 20000
+
+
+def test_delayed_older_daterange_in_does_not_close_newer_out():
+    t, sink = tracker()
+    out = '#EXT-X-DATERANGE:ID="b1",SCTE35-OUT="0xFC01"\n'
+    t.observe(playlist(out, 10, count=3), 'a', 0)
+    t.observe(playlist('#EXT-X-DATERANGE:ID="b1",SCTE35-IN="0xFC01"\n', 5, count=2), 'a', 0)
+    assert not events(sink, 'break_end')
+    assert sink.events[-1].kind == 'cue_observed'
+    # The same IN tag republished at its true sequence still closes the break:
+    # the stale observation must not dedupe it away.
+    t.observe(playlist('#EXT-X-DATERANGE:ID="b1",SCTE35-IN="0xFC01"\n', 11), 'a', 0)
+    assert len(events(sink, 'break_end')) == 1
+    assert events(sink, 'break_end')[0].details['cue_id'] == 'b1'
+
+
+def test_oversized_cue_id_is_invalid_evidence_only():
+    t, sink = tracker()
+    t.observe(playlist('#EXT-X-DATERANGE:ID="%s",SCTE35-OUT="0xFC01"\n' % ('x' * 257)), 'a', 0)
+    assert not events(sink, 'break_start')
+    assert events(sink, 'cue_observed')[-1].details['classification'] == 'invalid'
+    t.observe(playlist('#EXT-X-DATERANGE:ID="%s",SCTE35-OUT="0xFC01"\n' % ('y' * 256)), 'a', 0)
+    assert len(events(sink, 'break_start')) == 1
+
+
+def test_repeated_identical_daterange_across_reloads_is_deduped():
+    t, sink = tracker()
+    window = playlist('#EXT-X-DATERANGE:ID="b1",SCTE35-OUT="0xFC01"\n', 10, count=3)
+    t.observe(window, 'a', 0)
+    t.observe(window, 'a', 0)
+    assert len(events(sink, 'cue_observed')) == 1
+    assert len(events(sink, 'break_start')) == 1
+    # A tag kept at the head of a sliding live window changes sequence on
+    # every reload but is still the same observation.
+    t.observe(playlist('#EXT-X-DATERANGE:ID="b1",SCTE35-OUT="0xFC01"\n', 11, count=3), 'a', 0)
+    assert len(events(sink, 'cue_observed')) == 1
+    assert len(events(sink, 'break_start')) == 1
+
+
+def test_break_record_evidence_prioritizes_identifying_attributes():
+    t, sink = tracker()
+    big = 'x' * 8200
+    t.observe(playlist('#EXT-X-DATERANGE:X-A="%s",X-B="%s",ID="b",SCTE35-OUT="0xFC01"\n'
+                       % (big, big)), 'a', 0)
+    assert len(events(sink, 'break_start')) == 1
+    t.finish('closed')
+    evidence = events(sink, 'break_unresolved')[0].evidence
+    assert evidence['ID'] == 'b'
+    assert evidence['SCTE35-OUT'] == '0xFC01'
+
+
+def test_maximum_valid_scte_payload_is_retained_in_full_on_the_record():
+    t, sink = tracker()
+    payload = '0xFC' + '00' * 4097  # 4098 decoded bytes: the section maximum.
+    t.observe(playlist('#EXT-X-DATERANGE:ID="b",SCTE35-OUT="%s"\n' % payload), 'a', 0)
+    assert len(events(sink, 'break_start')) == 1
+    t.finish('closed')
+    evidence = events(sink, 'break_unresolved')[0].evidence
+    assert evidence['SCTE35-OUT'] == payload
+
+
+def test_stale_daterange_in_after_close_and_true_sequence_repeats_stay_quiet():
+    t, sink = tracker()
+    out = '#EXT-X-DATERANGE:ID="b1",SCTE35-OUT="0xFC01"\n'
+    inn = '#EXT-X-DATERANGE:ID="b1",SCTE35-IN="0xFC01"\n'
+    t.observe(playlist(out, 10, count=3), 'a', 0)
+    t.observe(playlist(inn, 11), 'a', 0)
+    assert len(events(sink, 'break_end')) == 1
+    observed = len(events(sink, 'cue_observed'))
+    t.observe(playlist(inn, 5, count=2), 'a', 0)
+    assert len(events(sink, 'break_end')) == 1
+    t.observe(playlist(inn, 11), 'a', 0)
+    assert len(events(sink, 'break_end')) == 1
+    assert len(events(sink, 'cue_observed')) == observed + 1
+
+
+def test_break_records_bound_oversized_attribute_names():
+    t, sink = tracker()
+    long_key = 'X-' + 'k' * 5000
+    t.observe(playlist('#EXT-X-DATERANGE:ID="b",SCTE35-OUT="0xFC01",%s="v"\n' % long_key), 'a', 0)
+    assert len(events(sink, 'break_start')) == 1
+    t.finish('closed')
+    evidence = events(sink, 'break_unresolved')[0].evidence
+    assert all(len(key) <= 128 for key in evidence)
+    assert sum(len(key) + len(value) for key, value in evidence.items()) <= 20000
+    assert evidence['ID'] == 'b'
+
+
+def test_active_cue_break_suppresses_adswizz_segment_events():
+    t, sink = tracker()
+    t.observe(playlist('#EXT-X-DATERANGE:ID="b1",SCTE35-OUT="0xFC01"\n', 10, count=3), 'audio', 0)
+    ad = parse_playlist('#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXT-X-MEDIA-SEQUENCE:11\n'
+                        '#EXTINF:4.1,comment="adswizzContext=opaque-value"\n'
+                        'https://delivery-cdn-cf.adswizz.com/path/ad_123.aac\n',
+                        'https://radio.example/live.m3u8')
+    t.observe(ad, 'audio', 0)
+    assert not [event for event in sink.events if event.source == 'adswizz_hls']
+
+
+def test_delayed_older_daterange_out_does_not_overwrite_newer_break():
+    t, sink = tracker()
+    def out(duration, payload):
+        return '#EXT-X-DATERANGE:ID="b1",DURATION=%d,SCTE35-OUT="%s"\n' % (duration, payload)
+    t.observe(playlist(out(10, '0xFC01'), 10, count=3), 'a', 0)
+    t.observe(playlist(out(20, '0xFC02'), 12), 'a', 0)
+    updates = len(events(sink, 'break_update'))
+    t.observe(playlist(out(30, '0xFC03'), 11, count=2), 'a', 0)
+    assert len(events(sink, 'break_update')) == updates
+    t.finish('closed')
+    assert events(sink, 'break_unresolved')[-1].details['duration'] == 20
+
+
+def test_break_record_evidence_keeps_id_ahead_of_two_max_payloads():
+    t, sink = tracker()
+    payload = '0xFC' + '00' * 4097
+    t.observe(playlist('#EXT-X-DATERANGE:SCTE35-OUT="%s",SCTE35-CMD="%s",ID="b"\n'
+                       % (payload, payload)), 'a', 0)
+    assert len(events(sink, 'break_start')) == 1
+    t.finish('closed')
+    assert events(sink, 'break_unresolved')[0].evidence['ID'] == 'b'
+
+
+def test_break_records_cap_retained_attribute_key_count():
+    t, sink = tracker()
+    extra = ','.join('X-%d=v' % i for i in range(40))
+    t.observe(playlist('#EXT-X-DATERANGE:ID="b",SCTE35-OUT="0xFC01",%s\n' % extra), 'a', 0)
+    assert len(events(sink, 'break_start')) == 1
+    t.finish('closed')
+    evidence = events(sink, 'break_unresolved')[0].evidence
+    assert len(evidence) <= 32
+
+
+def test_scope_max_recomputes_when_retention_evicts_the_max_holder():
+    from cues import _Break
+    from hls import CueObservation
+    t, sink = tracker()
+
+    def record(sequence):
+        return _Break(CueObservation('EXT-X-CUE-OUT', {}, sequence, 0, 0.0),
+                      'rendition', 0, str(sequence), 'cue', 0.0, None, (), sequence, None)
+
+    newest, tied, older = record(9), record(9), record(4)
+    tied.cue_id = 'tied'
+    t._index_add(newest)
+    t._index_add(tied)
+    t._index_add(older)
+    scope = ('rendition', 0, 'cue')
+    assert t._scope_max_seq[scope] == 9
+    t._index_remove(newest)
+    assert t._scope_max_seq[scope] == 9  # The tied holder keeps the maximum.
+    # Advancing the older record to a tie keeps the count honest.
+    older.last_sequence = 9
+    t._scope_note(scope, older, 4)
+    t._index_remove(tied)
+    assert t._scope_max_seq[scope] == 9
+    t._index_remove(older)
+    assert scope not in t._scope_max_seq and scope not in t._scope_max_count

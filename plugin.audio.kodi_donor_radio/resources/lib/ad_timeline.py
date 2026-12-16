@@ -21,6 +21,11 @@ class TimelineEpochLimit(ValueError):
     """A new source epoch cannot be distinguished within bounded history."""
 
 
+def playlist_ended(lines):
+    """Only a whole-line ENDLIST tag ends a presentation, never a substring."""
+    return any(line.strip() == '#EXT-X-ENDLIST' for line in lines)
+
+
 def _supported(item):
     info = item.info
     return (info.codec == 'aac' and info.sample_rate == RATE and info.channels == 2
@@ -217,8 +222,7 @@ class AdTimeline:
             if not self._started:
                 self._started = True
                 self._initially_finite = (source_finite if source_finite is not None else
-                                          any(line.strip() == '#EXT-X-ENDLIST'
-                                              for line in playlist.lines))
+                                          playlist_ended(playlist.lines))
                 pre = self._preroll
                 if (pre is not None and pre.segments and len(pre.segments) + len(incoming) <= self._limit
                         and pre.samples == sum(x.info.samples for x in pre.segments)
@@ -262,7 +266,7 @@ class AdTimeline:
                 else:
                     self._source[key] = self._publish(source_segments[s.uri], source_disc=s.discontinuity)
                 self._highwater = s.sequence
-            if any('#EXT-X-ENDLIST' in line for line in playlist.lines):
+            if playlist_ended(playlist.lines):
                 self._ended = True
             self._trim()
             return self.snapshot()

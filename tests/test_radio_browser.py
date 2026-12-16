@@ -178,6 +178,17 @@ def test_hls_sniffing_stops_at_manifest_and_closes_probe():
     assert source.response is None and response.closed
 
 
+def test_ext_x_substring_in_m3u_title_does_not_misclassify_as_hls():
+    from station_resolver import resolve_station
+    playlist = Reply(b'#EXTINF:-1 tvg-logo="http://x/#EXT-X-foo"\n/live\n', 'audio/x-mpegurl')
+    stream = Reply(b'audio', 'audio/mpeg', 'https://radio.example/live')
+    source = resolve_station('https://radio.example/source', Transport([playlist, stream]),
+                             threading.Event())
+    assert source.protocol == 'continuous'
+    assert source.final_url == 'https://radio.example/live'
+    source.response.close()
+
+
 def test_indirection_loops_close_responses():
     from station_resolver import resolve_station, ResolutionError
     response = Reply(b'#EXTM3U\n/source\n', 'audio/x-mpegurl')

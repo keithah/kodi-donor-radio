@@ -340,7 +340,10 @@ def cluster_cities(stations):
     """Group valid stations into deterministic city/country map pins.
 
     Same-name cities are kept separate when their rounded coordinates differ.
-    Invalid or missing coordinates and station IDs are omitted.
+    At one rounded location, rows whose country codes/names are partially
+    missing merge on positive shared evidence; conflicting or ambiguous
+    country identities stay separate. Invalid or missing coordinates and
+    station IDs are omitted.
     """
     groups = {}
     for station in stations:
@@ -368,24 +371,86 @@ def cluster_cities(stations):
         key = (_city_key(city), country_code or _city_key(country),
                rounded_latitude, rounded_longitude)
         group = groups.setdefault(key, {'ids': set(), 'cities': set(), 'countries': set(),
-                                        'codes': set()})
+                                        'codes': set(), 'names': set(),
+                                        'city_key': key[0], 'component': key[1],
+                                        'lat': key[2], 'lon': key[3]})
         group['ids'].add(station_uuid)
         group['cities'].add(city)
         if country:
             group['countries'].add(country)
+            group['names'].add(_city_key(country))
         if country_code:
             group['codes'].add(country_code)
 
+    # Rows for one place do not all carry both a country code and a country
+    # name. Within one rounded location, merge groups only on positive shared
+    # evidence (a shared code or a shared name) with no conflicting code or
+    # name on the other dimension; absence of evidence never merges, and
+    # conflicting identities stay separate pins.
+    buckets = {}
+    for group in groups.values():
+        buckets.setdefault((group['city_key'], group['lat'], group['lon']), []).append(group)
+    merged_groups = []
+    for bucket in buckets.values():
+        pending = sorted(bucket, key=lambda item: (
+            item['component'], tuple(sorted(item['codes'])), tuple(sorted(item['names'])),
+            tuple(sorted(item['ids']))))
+        if len(pending) > 32:
+            # Merging is cosmetic; a hostile directory cannot turn one
+            # location bucket into unbounded pairwise work.
+            merged_groups.extend(pending)
+            continue
+        # A name-only group matching coded groups with more than one distinct
+        # code set is ambiguous: attaching it to the first candidate would
+        # be arbitrary, so it stays unmerged.
+        ambiguous_names = set()
+        for group in pending:
+            if group['codes']:
+                continue
+            for name in group['names']:
+                code_sets = {tuple(sorted(other['codes'])) for other in pending
+                             if other is not group and other['codes'] and name in other['names']}
+                if len(code_sets) > 1:
+                    ambiguous_names.add(name)
+        while True:
+            pair = None
+            for left in range(len(pending)):
+                for right in range(left + 1, len(pending)):
+                    first, second = pending[left], pending[right]
+                    shared_codes = bool(first['codes'] & second['codes'])
+                    shared_names = bool(first['names'] & second['names'])
+                    conflict = ((first['codes'] and second['codes'] and not shared_codes)
+                                or (first['names'] and second['names'] and not shared_names))
+                    ambiguous = ((not first['codes'] or not second['codes'])
+                                 and bool((first['names'] & second['names']) & ambiguous_names))
+                    if (shared_codes or shared_names) and not conflict and not ambiguous:
+                        pair = (left, right)
+                        break
+                if pair is not None:
+                    break
+            if pair is None:
+                break
+            first, second = pending[pair[0]], pending[pair[1]]
+            for field in ('ids', 'cities', 'countries', 'codes', 'names'):
+                first[field] |= second[field]
+            del pending[pair[1]]
+        merged_groups.extend(pending)
+
     clusters = []
-    for key, group in groups.items():
+    for group in merged_groups:
         # Stable labels when source rows differ only in capitalization.
         city = min(group['cities'], key=lambda value: (value.casefold(), value))
         country = min(group['countries'], key=lambda value: (value.casefold(), value)) if group['countries'] else ''
         country_code = min(group['codes']) if group['codes'] else ''
         station_uuids = tuple(sorted(group['ids']))
+        # One component rule for merged and unmerged groups alike (code if
+        # known, else name), so a coded pin keeps its id when an uncoded
+        # complementary row for the same place arrives.
+        component = country_code or _city_key(country)
+        key = (group['city_key'], component, group['lat'], group['lon'])
         clusters.append(CityCluster(
             _make_city_id(key), city, country, country_code,
-            key[2], key[3], len(station_uuids), station_uuids,
+            group['lat'], group['lon'], len(station_uuids), station_uuids,
         ))
     return sorted(clusters, key=lambda city: city.city_id)
 

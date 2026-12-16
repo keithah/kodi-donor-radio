@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from ad_media import CreativeCache, inspect_ts
-from ad_timeline import AdTimeline, TimelineEpochLimit
+from ad_timeline import AdTimeline, TimelineEpochLimit, playlist_ended
 from http_client import Cancelled, read_bounded
 from url_policy import origin
 from vast import VastResolver
@@ -244,8 +244,7 @@ class AdSession:
                 # Clock anchoring must reflect the exact presentation sent to
                 # Kodi. A live prefix stays live even when its source playlist
                 # was finite and the omitted suffix carried ENDLIST.
-                source_finite = any(line.strip() == '#EXT-X-ENDLIST'
-                                    for line in playlist.lines)
+                source_finite = playlist_ended(playlist.lines)
             # Keep network I/O outside the state lock. Media reads for already
             # published immutable segments can continue while this window loads.
             sources = self._cache_window(playlist)
