@@ -585,10 +585,12 @@ class OwnedClockTransport:
             if self.hello is None:
                 self.hello = hello
                 provider.bind_hello(_json(hello[0]))
-            for name,expected in self.commands.items():
+            for name,expected in list(self.commands.items()):
                 if self._read_immutable(name,512)!=expected:
                     raise OwnedTransportError('command_changed')
-            for name,expected in self.gain_commands.items():
+            with self._gain_lock:
+                gain_commands = list(self.gain_commands.items())
+            for name,expected in gain_commands:
                 if self._read_immutable(name,2048)!=expected:
                     raise OwnedTransportError('gain_command_changed')
             st = os.stat('native.jsonl',dir_fd=self.fd,follow_symlinks=False)
@@ -620,7 +622,7 @@ class OwnedClockTransport:
                 if kind=='clock_sample' or (isinstance(kind,str) and kind.startswith('hal_')):
                     result.append(provider.ingest(line))
             return tuple(result)
-        except (OSError,ValueError,UnicodeError,RecursionError,OwnedTransportError) as exc:
+        except (OSError,ValueError,UnicodeError,RecursionError,RuntimeError,OwnedTransportError) as exc:
             self.failed = True
             provider.retire('transport_invalid')
             raise OwnedTransportError('transport_invalid') from exc
@@ -629,22 +631,56 @@ class OwnedClockTransport:
         """Monitoring loop only. Hidden temp then macOS exclusive atomic rename."""
         try:
             self._check_directory()
+            first_error = None
             for command in provider.pending_commands():
                 name = 'command-%06d.txt' % command.revision
                 if name in self.commands:
                     continue
+                # Attempt every pending command in order even after an
+                # Continue after a failed revision only when that revision
+                # is already committed on disk (rename succeeded; e.g. a
+                # readback failure). Failures before commit (open/wire/short
+                # write/rename) leave a gap, so stop: publishing later
+                # revisions would strand the native reader at the barrier.
+                # The first error is reported after the loop.
+                on_disk = False
                 temp = '.command-'+uuid.uuid4().hex+'.tmp'
-                fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
                 try:
-                    wire = command.wire()
-                    os.fchmod(fd,0o600)
-                    if os.write(fd,wire)!=len(wire):
-                        raise OwnedTransportError('command_short_write')
-                finally:
-                    os.close(fd)
-                _rename_exclusive(self.fd,temp,name)
-                self.commands[name] = self._read_immutable(name,512)
+                    try:
+                        fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
+                        try:
+                            wire = command.wire()
+                            os.fchmod(fd,0o600)
+                            if os.write(fd,wire)!=len(wire):
+                                raise OwnedTransportError('command_short_write')
+                        finally:
+                            os.close(fd)
+                        _rename_exclusive(self.fd,temp,name)
+                        temp = None
+                        on_disk = True
+                    finally:
+                        if temp is not None:
+                            try:
+                                os.unlink(temp,dir_fd=self.fd)
+                            except OSError:
+                                pass
+                    self.commands[name] = self._read_immutable(name,512)
+                except (OSError,ValueError,OwnedTransportError) as exc:
+                    if first_error is None:
+                        first_error = exc
+                    if not on_disk:
+                        # A pre-existing file means the revision is already on
+                        # disk (e.g. EEXIST collision). Only stop when the
+                        # revision never reached disk.
+                        try:
+                            os.stat(name, dir_fd=self.fd)
+                            on_disk = True
+                        except OSError:
+                            break
+            if first_error is not None:
+                raise first_error
         except (OSError,ValueError,OwnedTransportError) as exc:
+            self.failed = True
             provider.retire('command_transport_invalid')
             raise OwnedTransportError('command_transport_invalid') from exc
 
@@ -670,15 +706,23 @@ class OwnedClockTransport:
                     raise OwnedTransportError('gain_sequence_or_binding')
                 name = 'gain-%06d.json' % command.revision
                 temp = '.gain-'+uuid.uuid4().hex+'.tmp'
-                fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
                 try:
-                    wire = command.wire()
-                    os.fchmod(fd,0o600)
-                    if len(wire)>2048 or os.write(fd,wire)!=len(wire):
-                        raise OwnedTransportError('gain_short_write')
+                    fd = os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
+                    try:
+                        wire = command.wire()
+                        os.fchmod(fd,0o600)
+                        if len(wire)>2048 or os.write(fd,wire)!=len(wire):
+                            raise OwnedTransportError('gain_short_write')
+                    finally:
+                        os.close(fd)
+                    _rename_exclusive(self.fd,temp,name)
+                    temp = None
                 finally:
-                    os.close(fd)
-                _rename_exclusive(self.fd,temp,name)
+                    if temp is not None:
+                        try:
+                            os.unlink(temp,dir_fd=self.fd)
+                        except OSError:
+                            pass
                 self.gain_commands[name] = self._read_immutable(name,2048)
             except (OSError,ValueError,OwnedTransportError) as exc:
                 self.failed = True

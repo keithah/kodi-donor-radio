@@ -172,6 +172,26 @@ def resource_url(session, body):
     return 'http://127.0.0.1:%s' % urlsplit(session.playback_url).port + next(line for line in body.decode().splitlines() if not line.startswith('#'))
 
 
+def test_client_gone_detects_half_close_and_ignores_live_socket():
+    import socket
+    from relay import _client_gone
+    a, b = socket.socketpair()
+    try:
+        assert _client_gone(a) is False
+        b.sendall(b'hi')
+        assert _client_gone(a) is False
+        data = a.recv(2)
+        assert data == b'hi'
+        b.shutdown(socket.SHUT_WR)
+        # peer half-closed after we drained data: EOF is "gone"
+        assert _client_gone(a) is True
+    finally:
+        try: a.close()
+        except OSError: pass
+        try: b.close()
+        except OSError: pass
+
+
 def test_continuous_uses_probe_replays_prefix_and_exact_audio(relay, origin):
     s = create(relay, origin, '/audio')
     status, headers, body = request(s.playback_url)
@@ -917,6 +937,29 @@ def test_icy_transient_label_needs_no_store_and_rejects_stale_values(relay, orig
         with pytest.raises(OSError):
             client.label_icy_marker(session_id, marker, 'end', False)
     assert relay[2].events[-1].kind != 'icy_marker_labeled'
+
+
+def test_relay_server_start_after_close_fails():
+    from relay import RelayServer
+    server = RelayServer()
+    server.start()
+    server.close()
+    with pytest.raises(RuntimeError):
+        server.start()
+
+
+def test_failed_create_reply_stops_the_published_session(relay, origin, monkeypatch):
+    import relay as relay_module
+    from control import ControlClient
+    original = relay_module._Handler._reply
+    def failing(self, status, payload=None):
+        if status == 201:
+            raise BrokenPipeError('client went away')
+        return original(self, status, payload)
+    monkeypatch.setattr(relay_module._Handler, '_reply', failing)
+    with pytest.raises(OSError):
+        ControlClient(relay[3]).create(Station('id', 'Radio', origin[0] + '/audio', '', False))
+    assert relay[1]._session is None
 
 
 def test_icy_label_route_preserves_auth_origins_body_bounds_and_boolean_type(relay, origin):

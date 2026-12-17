@@ -222,10 +222,13 @@ class PlaybackSession:
         return ContinuousSplicer(codec, creative, emit, reason)
 
     def observe_icy_metadata(self, metadata, observed_at, monotonic_at):
+        # Emit outside the session lock: the sink may do profile file IO
+        # (rotation/write per event), which must not stall relay requests
+        # contending for this lock. One event per block is the contract.
+        self.sink.emit(Event('metadata_observed', self.id, self.station.uuid,
+                             'icy', 'icy', _icy_diagnostic_evidence(metadata),
+                             observed_at, monotonic_at))
         with self._lock:
-            self.sink.emit(Event('metadata_observed', self.id, self.station.uuid,
-                                 'icy', 'icy', _icy_diagnostic_evidence(metadata),
-                                 observed_at, monotonic_at))
             self.icy_tracker.observe(metadata, observed_at, monotonic_at)
 
     def latest_icy_candidate(self):

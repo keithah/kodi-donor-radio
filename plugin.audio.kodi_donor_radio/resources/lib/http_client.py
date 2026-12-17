@@ -14,6 +14,10 @@ from url_policy import UrlPolicy, origin
 CHUNK_BYTES = 64 * 1024
 BODY_BYTES = 1024 * 1024
 USER_AGENT = 'kodi-donor-radio/0.1.0'
+# Headers that must not leak to a different origin on redirect/wrapper hops.
+CROSS_ORIGIN_STRIP = frozenset({
+    'authorization', 'proxy-authorization', 'cookie', 'cookie2', 'referer',
+    'x-device-ip', 'x-device-user-agent'})
 # getaddrinfo cannot be interrupted; cap abandoned system resolver calls.
 _DNS_SLOTS = threading.BoundedSemaphore(8)
 
@@ -93,6 +97,16 @@ class Response:
         self.status = raw.status
         self.headers = {key.lower(): value for key, value in raw.getheaders()}
         self.final_url = final_url
+        # The header dict is last-wins while stdlib framing uses the first
+        # occurrence for Content-Length/Transfer-Encoding. Differing repeated
+        # framing headers would make the relay declare a different length or
+        # encoding than the body actually framed by the parser; fail closed.
+        for name in ('content-length', 'transfer-encoding', 'location'):
+            values = {value.strip() for key, value in raw.getheaders()
+                      if key.lower() == name}
+            if len(values) > 1:
+                lifetime.close()
+                raise HttpError('Duplicate %s headers' % name)
 
     @property
     def closed(self):
@@ -199,7 +213,7 @@ class HttpClient:
         if not self.ssl_context.check_hostname or self.ssl_context.verify_mode != ssl.CERT_REQUIRED:
             raise ValueError('TLS certificate and hostname verification are required')
 
-    def open(self, url, headers, cancel, deadline=None, allowed_origin=None):
+    def open(self, url, headers, cancel, deadline=None, allowed_origin=None, https_only=False):
         outgoing = {k: v for k, v in headers.items() if k.lower() not in ('host', 'connection', 'accept-encoding')}
         outgoing.setdefault('User-Agent', USER_AGENT)
         outgoing['Accept-Encoding'] = 'identity'
@@ -210,7 +224,11 @@ class HttpClient:
             if allowed_origin is not None:
                 if len(url) > 8192:
                     raise HttpError('Advertising URL exceeds limit')
-                if origin(url) != origin(allowed_origin):
+                try:
+                    same_origin = origin(url) == origin(allowed_origin)
+                except ValueError:
+                    raise HttpError('Advertising origin rejected') from None
+                if not same_origin:
                     raise HttpError('Advertising origin rejected')
             connect_deadline = time.monotonic() + self.connect_timeout
             if deadline is not None:
@@ -226,9 +244,16 @@ class HttpClient:
             if not location or redirect >= self.max_redirects:
                 raise HttpError('Invalid or excessive redirects')
             next_url = urljoin(url, location)
-            if origin(next_url) != origin(url):
-                outgoing = {k: v for k, v in outgoing.items() if k.lower() not in
-                            ('authorization', 'proxy-authorization', 'cookie', 'cookie2', 'referer')}
+            if (https_only and urlsplit(url).scheme == 'https'
+                    and urlsplit(next_url).scheme != 'https'):
+                raise HttpError('HTTPS downgrade redirect rejected')
+            try:
+                cross_origin = origin(next_url) != origin(url)
+            except ValueError:
+                raise HttpError('Invalid redirect') from None
+            if cross_origin:
+                outgoing = {k: v for k, v in outgoing.items()
+                            if k.lower() not in CROSS_ORIGIN_STRIP}
             url = next_url
         raise HttpError('Excessive redirects')
 

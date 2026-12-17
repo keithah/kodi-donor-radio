@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Opt-in local diagnostics with conservative redaction and bounded storage."""
+import hashlib
 import json
 import math
 import re
@@ -25,6 +26,13 @@ _CREDENTIAL_KEYS = (
     "authorization", "cookie", "password", "passwd", "token", "secret",
     "apikey", "credential", "userinfo", "username", "authentication",
 )
+# Session/resource IDs are bearer capability tokens for the loopback relay
+# media URLs; diagnostics keep only a correlation hash of them.
+_ID_FIELDS = ("session_id", "rendition_id")
+
+
+def _opaque_id(value):
+    return hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()[:16]
 
 
 def _truncate(text: str, limit: int = EVIDENCE_BYTES) -> str:
@@ -112,7 +120,11 @@ class JsonEventSink:
         record = {}
         for key, value in event.to_dict().items():
             if key == "details":
-                record[key] = {name: _bounded_value(child) for name, child in value.items()}
+                record[key] = {name: (_opaque_id(child) if name in _ID_FIELDS
+                                      and isinstance(child, str) else _bounded_value(child))
+                               for name, child in value.items()}
+            elif key in _ID_FIELDS and isinstance(value, str):
+                record[key] = _opaque_id(value)
             else:
                 record[key] = _bounded_value(value)
         line = _json(record)

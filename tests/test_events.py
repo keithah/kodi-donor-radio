@@ -20,12 +20,14 @@ def observation(**changes):
 
 
 def test_unknown_timing_is_omitted(tmp_path):
+    import hashlib
     debug = []
     sink = JsonEventSink(tmp_path, True, debug.append)
     sink.emit(observation(details={"duration": None, "media_position": None}))
     record = json.loads(debug[0])
     assert record == {
-        "schema_version": 1, "kind": "metadata_observed", "session_id": "session-1",
+        "schema_version": 1, "kind": "metadata_observed",
+        "session_id": hashlib.sha256(b"session-1").hexdigest()[:16],
         "station_uuid": "station-1", "protocol": "icy", "source": "StreamTitle",
         "evidence": "Artist - Song", "observed_at": "2026-10-21T17:00:00Z",
         "monotonic_at": 123.5,
@@ -148,6 +150,24 @@ def test_oversized_context_cannot_exceed_one_log_file(tmp_path):
     record = json.loads(path.read_text())
     assert record["details"]["reason"]
     assert record["monotonic_at"] == 123.5
+
+
+def test_session_and_rendition_bearer_ids_are_hashed_in_the_log(tmp_path):
+    import hashlib
+    debug = []
+    sink = JsonEventSink(tmp_path, True, debug.append)
+    session_id = 'a' * 48
+    rendition_id = 'b' * 48
+    event = observation(session_id=session_id, details={"rendition_id": rendition_id})
+    sink.emit(event)
+    sink.emit(event)
+    output = (tmp_path / "events.jsonl").read_text() + "".join(debug)
+    assert session_id not in output and rendition_id not in output
+    assert '/media/%s/%s' % (session_id, rendition_id) not in output
+    records = [json.loads(line) for line in debug]
+    assert records[0]["session_id"] == records[1]["session_id"]
+    assert records[0]["session_id"] == hashlib.sha256(session_id.encode()).hexdigest()[:16]
+    assert records[0]["details"]["rendition_id"] == hashlib.sha256(rendition_id.encode()).hexdigest()[:16]
 
 
 @pytest.mark.parametrize("reference", [

@@ -833,6 +833,144 @@ def test_user_action_drops_pending_chain(kodi):
     assert finished==[('a'*48,'ended'),('b'*48,'switched')]  # Pending B is released.
 
 
+def test_network_speed_change_taints_the_creative(kodi):
+    runtime,_,_=kodi
+    base='http://127.0.0.1:32123/network-ads/'
+    seeks=[]
+    network=SimpleNamespace(
+        token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
+        finish=lambda token, reason: None, observe=lambda *args: None,
+        seeked=seeks.append, forget_first=lambda: None, selection_for=lambda token: None)
+    player=runtime.RelayPlayer(SimpleNamespace(stop=lambda _: None, selection_count=lambda: 0),32123,network_ads=network)
+    player.playing=True; player.file=base+'a'*48+'.mp3'; player.onAVStarted()
+    player.onPlayBackSpeedChanged(2); assert seeks==['a'*48]
+    player.onPlayBackSpeedChanged(1); assert seeks==['a'*48]
+    player.onPlayBackSpeedChanged(0); assert seeks==['a'*48]  # Pause report, not a speed change.
+    player.onPlayBackSpeedChanged('loud'); assert seeks==['a'*48, 'a'*48]
+
+
+def test_chained_ad_start_goes_through_the_arbiter(kodi):
+    runtime,_,_=kodi
+    base='http://127.0.0.1:32123/network-ads/'
+    finished=[]
+    class Arbiter:
+        def __init__(self): self.calls=0
+        def start_if_available(self, can_start, callback):
+            self.calls+=1
+            if not can_start(): return None
+            callback(); return 'intent'
+    arbiter=Arbiter()
+    def finish(token, reason):
+        finished.append((token, reason))
+        return base+'b'*48+'.mp3' if token=='a'*48 else None
+    network=SimpleNamespace(
+        token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
+        finish=finish, observe=lambda *args: None, forget_first=lambda: None, selection_for=lambda token: None)
+    player=runtime.RelayPlayer(SimpleNamespace(stop=lambda _: None, selection_count=lambda: 0),32123,
+                                network_ads=network, arbiter=arbiter)
+    played=[]; player.play=lambda url, item=None: played.append(url)
+    player.playing=True; player.file=base+'a'*48+'.mp3'; player.onAVStarted()
+    player.playing=False; player.onPlayBackEnded()
+    player.sample_ads()
+    assert arbiter.calls==1 and played==[base+'b'*48+'.mp3']
+
+
+@pytest.mark.parametrize('after_play', [False, True])
+def test_chained_ad_arbiter_oserror_drops_chain_unless_already_playing(kodi, after_play):
+    runtime,_,_=kodi
+    base='http://127.0.0.1:32123/network-ads/'
+    finished=[]
+    class Arbiter:
+        def start_if_available(self, can_start, callback):
+            if after_play: callback()
+            raise OSError('lock file trouble')
+    def finish(token, reason):
+        finished.append((token, reason))
+        return base+'b'*48+'.mp3' if token=='a'*48 else None
+    network=SimpleNamespace(
+        token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
+        finish=finish, observe=lambda *args: None, forget_first=lambda: None, selection_for=lambda token: None)
+    player=runtime.RelayPlayer(SimpleNamespace(stop=lambda _: None, selection_count=lambda: 0),32123,
+                                network_ads=network, arbiter=Arbiter())
+    played=[]; player.play=lambda url, item=None: played.append(url)
+    player.playing=True; player.file=base+'a'*48+'.mp3'; player.onAVStarted()
+    player.playing=False; player.onPlayBackEnded()
+    player.sample_ads()  # Must not raise into the service loop.
+    if after_play:
+        assert played==[base+'b'*48+'.mp3'] and ('b'*48,'switched') not in finished
+    else:
+        assert played==[] and finished[-1]==('b'*48,'switched')
+
+
+def test_chained_ad_dropped_when_stop_handoff_pending(kodi):
+    runtime,_,_=kodi
+    base='http://127.0.0.1:32123/network-ads/'
+    finished=[]
+    class Arbiter:
+        def start_if_available(self, can_start, callback): return None  # Stop pending.
+    def finish(token, reason):
+        finished.append((token, reason))
+        return base+'b'*48+'.mp3' if token=='a'*48 else None
+    network=SimpleNamespace(
+        token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
+        finish=finish, observe=lambda *args: None, forget_first=lambda: None, selection_for=lambda token: None)
+    player=runtime.RelayPlayer(SimpleNamespace(stop=lambda _: None, selection_count=lambda: 0),32123,
+                                network_ads=network, arbiter=Arbiter())
+    played=[]; player.play=lambda url, item=None: played.append(url)
+    player.playing=True; player.file=base+'a'*48+'.mp3'; player.onAVStarted()
+    player.playing=False; player.onPlayBackEnded()
+    player.sample_ads()
+    assert played==[] and finished[-1]==('b'*48,'switched') and player.network_token is None
+
+
+def test_chained_ad_dropped_when_something_else_is_playing(kodi):
+    runtime,_,_=kodi
+    base='http://127.0.0.1:32123/network-ads/'
+    finished=[]
+    class Arbiter:
+        def start_if_available(self, can_start, callback):
+            if not can_start(): return None
+            callback(); return 'intent'
+    def finish(token, reason):
+        finished.append((token, reason))
+        return base+'b'*48+'.mp3' if token=='a'*48 else None
+    network=SimpleNamespace(
+        token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
+        finish=finish, observe=lambda *args: None, forget_first=lambda: None, selection_for=lambda token: None)
+    player=runtime.RelayPlayer(SimpleNamespace(stop=lambda _: None, selection_count=lambda: 0),32123,
+                                network_ads=network, arbiter=Arbiter())
+    played=[]; player.play=lambda url, item=None: played.append(url)
+    player.playing=True; player.file=base+'a'*48+'.mp3'; player.onAVStarted()
+    player.playing=False; player.onPlayBackEnded()
+    player.playing=True  # A map preview started in the gap.
+    player.sample_ads()
+    assert played==[] and finished[-1]==('b'*48,'switched') and player.network_token is None
+
+
+def test_chained_ad_dropped_when_selection_moves_under_the_arbiter_lock(kodi):
+    runtime,_,_=kodi
+    base='http://127.0.0.1:32123/network-ads/'
+    finished=[]; selections=[0]
+    class Arbiter:
+        def start_if_available(self, can_start, callback):
+            selections[0]+=1  # A newer selection lands before the lock check.
+            if not can_start(): return None
+            callback(); return 'intent'
+    def finish(token, reason):
+        finished.append((token, reason))
+        return base+'b'*48+'.mp3' if token=='a'*48 else None
+    network=SimpleNamespace(
+        token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
+        finish=finish, observe=lambda *args: None, forget_first=lambda: None, selection_for=lambda token: None)
+    player=runtime.RelayPlayer(SimpleNamespace(stop=lambda _: None, selection_count=lambda: selections[0]),32123,
+                                network_ads=network, arbiter=Arbiter())
+    played=[]; player.play=lambda url, item=None: played.append(url)
+    player.playing=True; player.file=base+'a'*48+'.mp3'; player.onAVStarted()
+    player.playing=False; player.onPlayBackEnded()
+    player.sample_ads()
+    assert played==[] and finished[-1]==('b'*48,'switched')
+
+
 @pytest.mark.parametrize('recover', [True, False])
 def test_service_error_remains_responsive_without_modal_dialog(kodi,monkeypatch,recover):
     runtime,state,profile=kodi

@@ -1545,9 +1545,10 @@ def run_plugin(argv):
 
 
 class RelayPlayer(xbmc.Player):
-    def __init__(self, manager, port, fixture_origin=None, network_ads=None):
+    def __init__(self, manager, port, fixture_origin=None, network_ads=None, arbiter=None):
         super().__init__()
         self.manager, self.port, self.owned = manager, port, None
+        self.arbiter = arbiter
         self._item_active = False
         self.network_ads = network_ads
         self.network_token = None
@@ -1632,7 +1633,39 @@ class RelayPlayer(xbmc.Player):
                 item.getMusicInfoTag().setTitle(text(30180))
                 item.setMimeType('audio/mpeg')
                 item.setContentLookup(False)
-            self.play(follow, item)
+            # Chained starts take the same playback arbiter as every other
+            # start, so a map preview in another invocation cannot race the
+            # chain (previews do not advance the selection count). The
+            # single-pass form never parks this service loop behind a stop
+            # handoff, and the selection is rechecked under the arbiter lock
+            # at the moment of play.
+            if self.arbiter is not None:
+                played = []
+                def _play_chained():
+                    played.append(True)
+                    self.play(follow, item)
+                def _can_chain():
+                    if self.manager.selection_count() != self._network_generation:
+                        return False
+                    try:
+                        return not self.isPlaying()
+                    except RuntimeError:
+                        return False
+                try:
+                    started = self.arbiter.start_if_available(_can_chain, _play_chained)
+                except OSError:
+                    # Arbiter lock file trouble drops the chain, never the
+                    # service — unless play() already ran, in which case the
+                    # creative is on air and must not be finished as switched.
+                    started = 'played' if played else None
+                if started is None:
+                    pending = self.network_ads.token_for(follow)
+                    if pending is not None:
+                        self.network_ads.finish(pending, 'switched')
+                    self.network_token = None
+                    self._network_waiting = None
+            else:
+                self.play(follow, item)
             return
         if self.network_token is None:
             return
@@ -1750,6 +1783,17 @@ class RelayPlayer(xbmc.Player):
             self.ads.on_resume(identity)
 
     def onPlayBackSpeedChanged(self, speed):
+        if self.network_ads is not None and self.network_token is not None:
+            # Sped-up playback is not evidence: taint the network creative
+            # exactly like a seek, or 2x earns quartiles and complete.
+            # Speed 0 is Kodi's pause report, not a speed change.
+            try:
+                speed_value = float(speed)
+                untrusted = speed_value not in (0, 1)
+            except (TypeError, ValueError, OverflowError):
+                untrusted = True
+            if untrusted:
+                self.network_ads.seeked(self.network_token)
         identity = self._callback_session()
         if identity is not None: self.ads.on_speed_changed(speed, identity)
 
@@ -1826,7 +1870,8 @@ def run_service():
             _load_network_ads(network_ads)
             server = RelayServer(manager=manager, network_ads=network_ads)
             descriptor = server.start()
-            player = RelayPlayer(manager, descriptor.port, fixture_origin(), network_ads)
+            player = RelayPlayer(manager, descriptor.port, fixture_origin(), network_ads,
+                                 _playback_arbiter())
             publish_descriptor(profile, descriptor)
             while not monitor.abortRequested() and not monitor.settings_changed:
                 if monitor.ad_changed:

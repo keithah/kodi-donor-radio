@@ -176,10 +176,12 @@ class KodiAdPlayback:
             return False
 
     def _emit(self, record):
-        if self.session is None:
+        session = self.session
+        if session is None:
             return
-        self.manager.sink.emit(Event(record['kind'], self.session_id,
-                                     self.session.station.uuid, self.session.source.protocol,
+        session_id = session.id
+        self.manager.sink.emit(Event(record['kind'], session_id,
+                                     session.station.uuid, session.source.protocol,
                                      'kodi_player', record['event'],
                                      datetime.now(timezone.utc).isoformat(), time.monotonic(),
                                      {key: record[key] for key in ('placement_id', 'creative_id', 'reason')}))
@@ -227,30 +229,39 @@ class KodiAdPlayback:
         if session_id != self.session_id:
             return
         self._observation_revision += 1
-        if self._continuous_playback_url is not None and self._av_started:
+        mapper = self.mapper
+        if self._continuous_playback_url is not None and self._av_started and hasattr(mapper, 'invalidate'):
             self._continuous_qualified = False
-            self.mapper.invalidate('continuous_clock_restarted')
+            mapper.invalidate('continuous_clock_restarted')
 
     def on_av_started(self, session_id):
         if session_id != self.session_id:
             return
         self._observation_revision += 1
-        if self._av_started and self._continuous_playback_url is not None:
+        mapper = self.mapper
+        if self._av_started and self._continuous_playback_url is not None and hasattr(mapper, 'invalidate'):
             self._continuous_qualified = False
-            self.mapper.invalidate('continuous_clock_restarted')
+            mapper.invalidate('continuous_clock_restarted')
         self._av_started = True
         self._clock_ready = False
         self._startup_samples = []
 
     def sample(self):
         session = self.session
-        if session is None or self.manager.get(self.session_id) is not session or session.cancel.is_set():
+        session_id = self.session_id
+        if session is None or self.manager.get(session_id) is not session or session.cancel.is_set():
             self.close()
             return
         self._flush_errors()
         presentation = session.presentation()
-        if presentation is None or self.tracker is None:
+        # Callbacks on Kodi's thread swap tracker/worker to None or a new
+        # session's objects at any point; snapshot after the identity checks
+        # and use only the snapshot from here on.
+        tracker = self.tracker
+        mapper = self.mapper
+        if presentation is None or tracker is None:
             return
+        session_id = session.id
         now = time.monotonic()
         revision = self._observation_revision
         clock = None
@@ -266,45 +277,44 @@ class KodiAdPlayback:
                              self._continuous_route_matches(self._continuous_playback_url))
             if self.session is not session:
                 return
-            if not route_matches and hasattr(self.mapper, 'invalidate'):
-                self.mapper.invalidate('continuous_route_changed')
+            if not route_matches and hasattr(mapper, 'invalidate'):
+                mapper.invalidate('continuous_route_changed')
             if self._continuous_playback_url is not None and (
                     revision != self._observation_revision or self.session is not session
                     or self.manager.get(session.id) is not session or session.cancel.is_set()
                     or not 0 <= time.monotonic() - now <= MAX_GAP):
-                if hasattr(self.mapper, 'invalidate'):
-                    self.mapper.invalidate('continuous_observation_changed')
+                if hasattr(mapper, 'invalidate'):
+                    mapper.invalidate('continuous_observation_changed')
                 route_matches = False
             if (self._continuous_playback_url is not None and self._continuous_qualified
-                    and self._av_started and not self.mapper.startup_pending and caching):
+                    and self._av_started and not mapper.startup_pending and caching):
                 # Recovery can change the relationship between rendered audio
                 # and Kodi's clock, including while pause/resume re-arms the
                 # progress gate. Only a new session can qualify again.
                 self._continuous_qualified = False
-                self.mapper.invalidate('continuous_clock_cache')
-            position = (self.mapper(session, presentation, clock)
-                        if route_matches and self.mapper and clock is not None else None)
+                mapper.invalidate('continuous_clock_cache')
+            position = (mapper(session, presentation, clock)
+                        if route_matches and mapper and clock is not None else None)
             mapped = position is not None and math.isfinite(position) and position >= 0
         except (RuntimeError, ValueError, TypeError, OverflowError):
             if (self.session is session and self._continuous_qualified
-                    and self.mapper is not None and not self.mapper.startup_pending):
+                    and mapper is not None and not mapper.startup_pending):
                 # An unavailable read can hide the very buffering transition
                 # that revokes the clock contract. Recovery cannot prove it away.
                 self._continuous_qualified = False
-                self.mapper.invalidate('continuous_observation_unavailable')
-                if self.tracker is not None:
-                    self.tracker.interrupt()
+                mapper.invalidate('continuous_observation_unavailable')
+                tracker.interrupt()
             playing, position, mapped, caching = False, None, False, True
         if self.session is not session:
             return
         self.mapping_valid = mapped
-        raw_sample = PlaybackSample(self.session_id, position if mapped else 0.0,
+        raw_sample = PlaybackSample(session_id, position if mapped else 0.0,
                                     now, playing, self.paused, self.seeking, mapped, caching,
                                     self.speed, self.speed_changed)
         tracker_samples = [raw_sample]
         tracking_enabled = (mapped and playing and not self.paused and
                             not self.seeking and not caching)
-        if self.mapper is not None and not self._clock_ready:
+        if mapper is not None and not self._clock_ready:
             tracking_enabled = False
             # Kodi can report zero before a startup clock reset. Buffer only two
             # consecutive usable samples so that reset cannot emit early beacons.
@@ -316,8 +326,8 @@ class KodiAdPlayback:
                     advance = raw_sample.position_seconds - first.position_seconds
                     if (0 < elapsed <= MAX_GAP and 0 < advance <= elapsed + START_TOLERANCE):
                         self._clock_ready = True
-                        if hasattr(self.mapper, 'confirm_startup'):
-                            self.mapper.confirm_startup()
+                        if hasattr(mapper, 'confirm_startup'):
+                            mapper.confirm_startup()
                         tracking_enabled = True
                         # Confirm progress, but do not retroactively track from
                         # the first sample: a reset can occur between polls.
@@ -333,7 +343,7 @@ class KodiAdPlayback:
             else:
                 self._startup_samples = []
             if not self._clock_ready:
-                tracker_samples = [PlaybackSample(self.session_id, 0.0, now, playing,
+                tracker_samples = [PlaybackSample(session_id, 0.0, now, playing,
                                                   self.paused, self.seeking, False, caching,
                                                   self.speed, self.speed_changed)]
         if not tracking_enabled:
@@ -346,49 +356,52 @@ class KodiAdPlayback:
                 # pause/cache/speed flags still prevent played progress.
                 tracker_samples = [raw_sample]
             else:
-                tracker_samples = [PlaybackSample(self.session_id, 0.0, now, playing,
+                tracker_samples = [PlaybackSample(session_id, 0.0, now, playing,
                                                   self.paused, self.seeking, False, caching,
                                                   self.speed, self.speed_changed)]
         # Preserve the mapped position in speed evidence so the tracker can
         # taint placements crossed at an untrusted rate.
         tracking_enabled = tracking_enabled and self.speed == 1 and not self.speed_changed
-        reason = getattr(self.mapper, 'reason', None)
+        reason = getattr(mapper, 'reason', None)
         continuous_candidate = self._continuous_playback_url is not None
         qualified = (continuous_candidate and self._continuous_qualified and self._av_started
-                     and getattr(self.mapper, 'valid', False))
+                     and getattr(mapper, 'valid', False))
         if continuous_candidate and not qualified:
             # Keep the candidate visible for captured-audio comparison while
             # giving the success tracker no mapped playback evidence.
             tracking_enabled = False
-            tracker_samples = [PlaybackSample(self.session_id, 0.0, now, playing,
+            tracker_samples = [PlaybackSample(session_id, 0.0, now, playing,
                                               self.paused, self.seeking, False, caching,
                                               self.speed, self.speed_changed)]
-            reason = (reason or getattr(self.mapper, 'pending_reason', None) or
+            reason = (reason or getattr(mapper, 'pending_reason', None) or
                       ('continuous_clock_unaccepted' if mapped else 'continuous_clock_unavailable'))
-        if self.tracker is not None:
-            self.manager.sink.emit(Event(
-                'ad_clock_sample', self.session_id, session.station.uuid,
-                session.source.protocol, 'kodi_player', 'poll',
-                datetime.now(timezone.utc).isoformat(), now,
-                {'raw_clock': clock, 'mapped_position': position if mapped else None,
-                 'mapped': mapped, 'tracking_enabled': tracking_enabled,
-                 'playing': playing, 'paused': self.paused,
-                 'seeking': self.seeking, 'caching': caching,
-                 **({'candidate_only': not qualified} if continuous_candidate else {}),
-                 **({'reason': reason} if reason else {})}))
+        self.manager.sink.emit(Event(
+            'ad_clock_sample', session_id, session.station.uuid,
+            session.source.protocol, 'kodi_player', 'poll',
+            datetime.now(timezone.utc).isoformat(), now,
+            {'raw_clock': clock, 'mapped_position': position if mapped else None,
+             'mapped': mapped, 'tracking_enabled': tracking_enabled,
+             'playing': playing, 'paused': self.paused,
+             'seeking': self.seeking, 'caching': caching,
+             **({'candidate_only': not qualified} if continuous_candidate else {}),
+             **({'reason': reason} if reason else {})}))
+        if self.session is not session:
+            return
         self.last_sample = tracker_samples[-1]
         for sample in tracker_samples:
-            self.tracker.observe(presentation, sample)
+            tracker.observe(presentation, sample)
         self.seeking = False
         self.speed_changed = False
 
     def _flush_errors(self):
         session = self.session
-        if self.worker is None or session is None or session.cancel.is_set():
+        worker = self.worker
+        session_id = self.session_id
+        if worker is None or session is None or session_id is None or session.cancel.is_set():
             return
         for error in session.take_ad_errors():
-            enqueue_ad_error(self.worker, self.session_id, error)
-            self.manager.sink.emit(Event('ad_error', self.session_id, session.station.uuid,
+            enqueue_ad_error(worker, session_id, error)
+            self.manager.sink.emit(Event('ad_error', session_id, session.station.uuid,
                                          session.source.protocol, 'vast', error.code,
                                          datetime.now(timezone.utc).isoformat(), time.monotonic(),
                                          {'reason': error.reason}))
@@ -413,11 +426,12 @@ class KodiAdPlayback:
             self.mapping_valid = False
             self._clock_ready = False
             self._startup_samples = []
-            if hasattr(self.mapper, 'invalidate'):
+            mapper = self.mapper
+            if hasattr(mapper, 'invalidate'):
                 if self._continuous_playback_url is not None:
-                    self.mapper.invalidate('continuous_clock_seek')
+                    mapper.invalidate('continuous_clock_seek')
                 else:
-                    self.mapper.invalidate()
+                    mapper.invalidate()
 
     def on_pause(self, session_id=None):
         if session_id is None or session_id == self.session_id:
@@ -425,8 +439,9 @@ class KodiAdPlayback:
             self.paused = True
             if self._continuous_playback_url is not None:
                 self._clock_ready = False
-                if self.tracker is not None:
-                    self.tracker.interrupt()
+                tracker = self.tracker
+                if tracker is not None:
+                    tracker.interrupt()
             if not self._clock_ready:
                 self._startup_samples = []
 
@@ -439,23 +454,27 @@ class KodiAdPlayback:
                 # the pause callback only after Kodi had already resumed.
                 self._clock_ready = False
                 self._startup_samples = []
-                if self.tracker is not None:
-                    self.tracker.interrupt()
+                tracker = self.tracker
+                if tracker is not None:
+                    tracker.interrupt()
 
     def on_end(self, reason, session_id=None):
         if session_id is not None and session_id != self.session_id:
             return
         self._flush_errors()
-        if self.tracker is not None:
-            self.tracker.finish(reason)
+        tracker = self.tracker
+        if tracker is not None:
+            tracker.finish(reason)
         self.close()
 
     def close(self):
         self._observation_revision += 1
-        if self.tracker is not None:
-            self.tracker.finish('cancelled')
-        if self.worker is not None:
-            self.worker.close()
+        tracker = self.tracker
+        if tracker is not None:
+            tracker.finish('cancelled')
+        worker = self.worker
+        if worker is not None:
+            worker.close()
         self.session_id = self.session = self.tracker = self.worker = None
         self.mapper = None
         self.mapping_valid = False

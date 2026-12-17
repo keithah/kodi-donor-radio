@@ -263,6 +263,23 @@ def test_command_publication_collision_never_overwrites(tmp_path):
     tr.close()
 
 
+def test_failed_command_publication_leaks_no_temp_and_fails_fast(tmp_path):
+    b=binding();tr=clock.OwnedClockTransport.create(tmp_path,b)
+    p=clock.OwnedClockProvider(b,estimator_factory,lambda:BASE);p.bind_hello(hello())
+    target=tmp_path/NONCE/'command-000001.txt';target.write_bytes(b'retained');target.chmod(0o600)
+    with pytest.raises(clock.OwnedTransportError):tr.flush_commands(p)
+    assert list((tmp_path/NONCE).glob('*.tmp'))==[] and tr.failed
+    # The blocked first command still fails, but the final stop is attempted
+    # in the same flush and reaches disk (the monitor's retire ->
+    # control('stop') -> flush recovery path).
+    p.control('stop',BASE+100)
+    with pytest.raises(clock.OwnedTransportError): tr.flush_commands(p)
+    stop_file=tmp_path/NONCE/'command-000002.txt'
+    assert ' stop ' in stop_file.read_text()
+    assert list((tmp_path/NONCE).glob('*.tmp'))==[]
+    tr.close()
+
+
 def test_pause_can_be_queued_even_after_mapping_retirement():
     p,t=session();p.retire('source_problem')
     command=p.control('pause',BASE+1)
