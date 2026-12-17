@@ -192,17 +192,32 @@ def parse_iso_datetime(value):
     return datetime.fromisoformat(stamp + ('+00:00' if offset == 'Z' else offset or ''))
 
 
+def _bounded_int(value):
+    # RFC 8216 decimal integers run to the unsigned 64-bit maximum; longer
+    # fields are invalid, never a raw int() conversion error or overflow.
+    digits = value.lstrip('0') or '0'
+    if len(digits) > 20:
+        raise InvalidPlaylist('Invalid integer')
+    number = int(digits)
+    if number > 18446744073709551615:
+        raise InvalidPlaylist('Invalid integer')
+    return number
+
+
 def _integer(value, positive=False):
     if not re.fullmatch(r'[0-9]+', value):
         raise InvalidPlaylist('Invalid integer')
-    number = int(value)
+    number = _bounded_int(value)
     if positive and not number:
         raise InvalidPlaylist('Expected positive integer')
     return number
 
 
 def _duration(value):
-    if not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?', value):
+    # Bound the integer part (and total length) so float() stays finite and
+    # cheap; long fractional precision on realistic durations still parses.
+    if (not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?', value) or len(value) > 64
+            or len(value.split('.', 1)[0].lstrip('0')) > 15):
         raise InvalidPlaylist('Invalid duration')
     number = float(value)
     if not math.isfinite(number):
@@ -214,13 +229,15 @@ def _byte_range(value):
     if not re.fullmatch(r'[1-9][0-9]*(?:@[0-9]+)?', value):
         raise InvalidPlaylist('Invalid byte range')
     length, separator, offset = value.partition('@')
-    return int(length), int(offset) if separator else None
+    return _bounded_int(length), _bounded_int(offset) if separator else None
 
 
 def _resolve(uri, final_url):
-    if not uri or any(c.isspace() or ord(c) < 32 or c in '\\"' for c in uri) or '{$' in uri:
+    if not uri or any(c.isspace() or ord(c) < 32 or ord(c) == 127 or c in '\\"' for c in uri) or '{$' in uri:
         raise InvalidPlaylist('Invalid resource URI')
     url = urljoin(final_url, uri)
+    if len(url) > 8192:
+        raise InvalidPlaylist('Resource URI exceeds limit')
     try:
         parts = urlsplit(url)
         if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username or parts.password:
@@ -273,6 +290,9 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
                 pending_range = None
                 segments.append(Segment(sequence + len(segments), disc, pending_duration,
                                         position, url, pending_adswizz_context))
+                # _duration bounds each value below 10**15 and the 1 MiB body
+                # bounds the segment count, so the accumulated position of a
+                # parsed playlist is always finite.
                 position += pending_duration
                 pending_duration = None
                 pending_adswizz_context = False
@@ -299,14 +319,14 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
             if '=' in value:
                 attrs = _attributes(value)[0]
             else:
-                if _URI_VALUE.search(value):
+                if _URI_ATTR_VALUE.search(value):
                     raise UnsupportedPlaylist('Unsupported URI-bearing cue')
                 attrs = {'DURATION': value} if value else {}
         elif tag == 'EXT-X-CUE-OUT-CONT':
             if '=' in value:
                 attrs = _attributes(value)[0]
             else:
-                if _has_uri_assignment(value) or _URI_VALUE.search(value):
+                if _has_uri_assignment(value) or _URI_ATTR_VALUE.search(value):
                     raise UnsupportedPlaylist('Unsupported URI-bearing cue')
                 attrs = {'RAW': value}
         allowed_uri = 'URI' if tag in ('EXT-X-MEDIA', 'EXT-X-MAP', 'EXT-X-I-FRAME-STREAM-INF') else None

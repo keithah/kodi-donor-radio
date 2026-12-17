@@ -72,7 +72,7 @@ def _frames(data):
             _bad('Unsupported AAC format')
         header = 7 if b[1] & 1 else 9
         length = ((b[3] & 3) << 11) | (b[4] << 3) | (b[5] >> 5)
-        if length < header or offset + length > len(data):
+        if length <= header or offset + length > len(data):
             _bad('Truncated AAC frame')
         offset += length
         count += 1

@@ -61,9 +61,60 @@ def _payload(value, hex_only=False):
     else:
         raise ValueError('invalid_payload')
     # SCTE-35 splice_info_section table_id. This does not decode splice commands.
-    if not data or data[0] != 0xfc:
+    # The 12-bit section_length bounds a section to 4098 bytes in total.
+    if len(data) > 4098 or not data or data[0] != 0xfc:
         raise ValueError('invalid_payload')
     return data.hex()
+
+
+# Retained break evidence is bounded per record (value cap covers the longest
+# valid payload encoding, 4098 bytes as hex; total cap covers the attribute
+# set), so a hostile playlist cannot grow retained state without bound while
+# ordinary cues keep their full evidence. Semantically meaningful attributes
+# are budgeted first, so oversized vendor attributes written before them in
+# the tag cannot starve the identifying evidence.
+_STORED_VALUE_CHARS = 8200
+# Enough for two maximum valid payloads plus short identifying attributes;
+# anything beyond is retained truncated and marked, never silently cut.
+_STORED_TOTAL_CHARS = 20000
+_STORED_MAX_KEYS = 32
+_PRIORITY_ORDER = ('ID', 'SCTE35-OUT', 'SCTE35-IN', 'SCTE35-CMD', 'SCTE35', 'DURATION',
+                   'PLANNED-DURATION', 'ELAPSEDTIME', 'START-DATE', 'END-DATE', 'RAW')
+
+
+def _stored_text(value, budget):
+    text = value[:_STORED_VALUE_CHARS]
+    truncated = len(value) > len(text)
+    if len(text) > budget:
+        text = text[:budget]
+        truncated = True
+    if truncated and text:
+        text = text[:-1] + '…'
+    return text
+
+
+def _pruned_cue(cue):
+    attrs, remaining = {}, _STORED_TOTAL_CHARS
+    rank = {name: index for index, name in enumerate(_PRIORITY_ORDER)}
+    ordered = sorted(cue.attributes.items(),
+                     key=lambda item: rank.get(item[0].upper(), len(rank)))
+    for key, value in ordered:
+        if len(attrs) >= _STORED_MAX_KEYS or remaining <= 0:
+            break
+        # Attribute names are playlist-controlled too; overlong names are
+        # dropped rather than truncated into colliding evidence keys, and an
+        # attribute whose name alone busts the remaining budget is skipped
+        # (a shorter name later in priority order may still fit).
+        if len(key) > 128:
+            continue
+        space = remaining - len(key)
+        if space <= 0:
+            continue
+        text = _stored_text(value, space)
+        attrs[key] = text
+        remaining -= len(key) + len(text)
+    return CueObservation(cue.source, attrs, cue.sequence, cue.discontinuity,
+                          cue.media_position)
 
 
 @dataclass
@@ -95,6 +146,76 @@ class CueTracker:
         self._breaks = OrderedDict()
         self._streams = OrderedDict()
         self._finished = False
+        # Indexes over _breaks so one cue never rescans every retained break:
+        # by (rendition, epoch, family) scope, the still-open subset by scope
+        # and by rendition (close/expiry scans), and the scope's counted
+        # highest last_sequence for the stale-cue check.
+        self._by_scope = {}
+        self._active_by_scope = {}
+        self._active_by_rendition = {}
+        self._scope_max_seq = {}
+        self._scope_max_count = {}
+
+    @staticmethod
+    def _scope_of(record):
+        return (record.rendition, record.epoch, record.family)
+
+    def _scope_note(self, scope, record, previous_last):
+        # Only the cue family reads the scope maximum (its stale check);
+        # DATERANGE staleness is per-ID, handled from the record itself.
+        if record.family != 'cue':
+            return
+        held = self._scope_max_seq.get(scope)
+        if held is None or record.last_sequence > held:
+            self._scope_max_seq[scope] = record.last_sequence
+            self._scope_max_count[scope] = 1
+        elif record.last_sequence == held and previous_last < held:
+            self._scope_max_count[scope] = self._scope_max_count.get(scope, 0) + 1
+
+    def _index_add(self, record):
+        scope = self._scope_of(record)
+        self._by_scope.setdefault(scope, {})[id(record)] = record
+        if not record.closed:
+            self._active_by_scope.setdefault(scope, {})[id(record)] = record
+            self._active_by_rendition.setdefault(record.rendition, {})[id(record)] = record
+        self._scope_note(scope, record, -1)
+
+    @staticmethod
+    def _discard(index, key, record):
+        bucket = index.get(key)
+        if bucket is not None:
+            bucket.pop(id(record), None)
+            if not bucket:
+                index.pop(key, None)
+
+    def _index_remove(self, record):
+        scope = self._scope_of(record)
+        self._discard(self._by_scope, scope, record)
+        self._discard(self._active_by_scope, scope, record)
+        self._discard(self._active_by_rendition, record.rendition, record)
+        held = self._scope_max_seq.get(scope)
+        if held is not None and record.last_sequence == held:
+            count = self._scope_max_count.get(scope, 1) - 1
+            if count > 0:
+                self._scope_max_count[scope] = count
+            else:
+                remaining = list(self._by_scope.get(scope, {}).values())
+                new_max = max((item.last_sequence for item in remaining), default=None)
+                self._scope_max_seq[scope] = new_max
+                self._scope_max_count[scope] = (
+                    sum(1 for item in remaining if item.last_sequence == new_max)
+                    if new_max is not None else 0)
+        if scope not in self._by_scope:
+            # No retained break keeps this scope alive; drop its max entries
+            # too so retired renditions/epochs cannot grow the maps forever.
+            self._scope_max_seq.pop(scope, None)
+            self._scope_max_count.pop(scope, None)
+
+    def _index_close(self, record):
+        """A record closed in place leaves the active indexes only."""
+        scope = self._scope_of(record)
+        self._discard(self._active_by_scope, scope, record)
+        self._discard(self._active_by_rendition, record.rendition, record)
 
     def _emit(self, kind, cue, rendition, epoch, classification='signaled',
               position=None, duration=None, cue_id=None, reason=None):
@@ -112,6 +233,8 @@ class CueTracker:
     def _unresolved(self, record, reason, terminal=True):
         if not record.closed:
             record.closed = terminal
+            if terminal:
+                self._index_close(record)
             if not record.unresolved_reported:
                 record.unresolved_reported = True
                 self._emit('break_unresolved', record.cue, record.rendition, record.epoch,
@@ -119,8 +242,10 @@ class CueTracker:
                            cue_id=record.cue_id, reason=reason)
 
     def _close_matching(self, rendition, reason, predicate=lambda record: True):
-        for record in self._breaks.values():
-            if record.rendition == rendition and predicate(record):
+        # Closed records are no-ops in _unresolved, so only the rendition's
+        # still-open breaks need to be visited.
+        for record in list(self._active_by_rendition.get(rendition, {}).values()):
+            if predicate(record):
                 self._unresolved(record, reason)
 
     def _adswizz_segment_event(self, kind, rendition, epoch, sequence, disc,
@@ -157,9 +282,8 @@ class CueTracker:
                 for key in cue.attributes))
             for cue in playlist.cues)
         has_active_cue = any(
-            record.rendition == rendition and record.epoch == epoch
-            and record.family in ('cue', 'daterange') and not record.closed
-            for record in self._breaks.values())
+            record.epoch == epoch and record.family in ('cue', 'daterange')
+            for record in self._active_by_rendition.get(rendition, {}).values())
         for segment in playlist.segments:
             last_sequence = state['adswizz_last_sequence']
             if last_sequence is not None and segment.sequence <= last_sequence:
@@ -220,6 +344,8 @@ class CueTracker:
                          if key in attrs)
         if date_range and not attrs.get('ID'):
             raise ValueError('missing_cue_id')
+        if len(attrs.get('ID', '')) > 256:
+            raise ValueError('invalid_cue_id')
         if start and end and end < start:
             raise ValueError('invalid_date_order')
         if date_range:
@@ -267,10 +393,9 @@ class CueTracker:
             except ValueError:
                 parsed = None
             if parsed is not None and parsed[1] in ('progress', 'end'):
-                candidates = [r for r in self._breaks.values()
-                              if r.rendition == rendition and r.epoch == epoch
-                              and r.family == 'cue' and not r.closed
-                              and r.cue.discontinuity < disc and r.last_sequence <= bridge.sequence
+                candidates = [r for r in self._active_by_scope.get(
+                                  (rendition, epoch, 'cue'), {}).values()
+                              if r.cue.discontinuity < disc and r.last_sequence <= bridge.sequence
                               and (not parsed[0].get('ID') or parsed[0]['ID'] == r.cue_id)]
                 if len(candidates) == 1:
                     keep = candidates[0]
@@ -321,8 +446,8 @@ class CueTracker:
             if max_disc > state['disc']:
                 self._advance_discontinuity(rendition_id, epoch, state, max_disc)
             if end is not None:
-                for record in self._breaks.values():
-                    if (record.rendition == rendition_id and record.epoch == epoch
+                for record in list(self._active_by_rendition.get(rendition_id, {}).values()):
+                    if (record.epoch == epoch
                             and record.expected_origin is not None and record.duration is not None
                             and end >= record.expected_origin + record.duration):
                         # Expected expiry is evidence of a missing boundary,
@@ -347,12 +472,19 @@ class CueTracker:
         scope = (rendition, epoch, None if family == 'daterange' else cue.discontinuity, family)
         cue_id = attrs.get('ID', str(cue.sequence))
         key = scope + (cue_id,)
-        scoped = [r for r in self._breaks.values()
-                  if r.rendition == rendition and r.epoch == epoch and r.family == family]
-        active = [r for r in scoped if not r.closed]
-        stale = family == 'cue' and any(r.last_sequence > cue.sequence for r in scoped)
-        compatible = [r for r in active if r.last_sequence <= cue.sequence]
         record = self._breaks.get(key)
+        # A cue family observation older than anything already seen in its
+        # scope is stale evidence. A delayed older DATERANGE start/end for
+        # the same ID is stale for that break alone, mirroring the cue guard.
+        if family == 'cue':
+            scope_max = self._scope_max_seq.get((rendition, epoch, family))
+            stale = scope_max is not None and scope_max > cue.sequence
+            active = list(self._active_by_scope.get((rendition, epoch, family), {}).values())
+            compatible = [r for r in active if r.last_sequence <= cue.sequence]
+        else:
+            stale = (action in ('start', 'end') and record is not None
+                     and record.last_sequence > cue.sequence)
+            active = compatible = []
         if family == 'cue' and action in ('progress', 'end') and compatible:
             record = max(compatible, key=lambda r: r.last_sequence)
             key = scope + (record.cue_id,)
@@ -360,7 +492,14 @@ class CueTracker:
         # CONT/IN observation identity must not change when their linked break closes.
         identity = cue.sequence if family == 'cue' and action in ('progress', 'end') else cue_id
         fingerprint = hashlib.sha256(repr(semantic).encode()).digest()
-        if not self._remember(scope + (cue.source, identity, fingerprint)):
+        # A stale DATERANGE start/end dedupes in its own namespace:
+        # remembering it under the live identity would dedupe the same tag
+        # republished at the sequence where it is current, while a sliding
+        # tag still dedupes across reloads once it is current. (Cue-family
+        # identity already carries the sequence for progress/end, and a
+        # repeated start becoming stale must stay deduped.)
+        dedupe_stale = stale if family == 'daterange' else False
+        if not self._remember(scope + (cue.source, identity, fingerprint, dedupe_stale)):
             return
         classification = 'opaque' if action == 'opaque' else 'signaled'
         now = self.utc_now()
@@ -372,10 +511,13 @@ class CueTracker:
         if action == 'opaque' or stale or (family == 'cue' and cue.discontinuity < state['disc']):
             return
         if record is not None:
+            previous_last = record.last_sequence
             record.last_sequence = max(record.last_sequence, cue.sequence)
+            self._scope_note((rendition, epoch, family), record, previous_last)
         if action == 'end':
             if record is not None and not record.closed:
                 record.closed = True
+                self._index_close(record)
                 self._emit('break_end', cue, rendition, epoch, position=position,
                            duration=duration if duration is not None else record.duration, cue_id=cue_id)
             return
@@ -384,8 +526,10 @@ class CueTracker:
                 # Continuation elapsed time is evidence, not a new boundary.
                 changed = ((duration is not None and duration != record.duration)
                            or semantic[3:5] != record.semantic[3:5])
-                record.semantic = semantic
-                record.cue = cue
+                # Retained evidence is pruned: payloads are fingerprint-only
+                # past this point, and only the date slice is compared later.
+                record.semantic = semantic[:5] + ((),)
+                record.cue = _pruned_cue(cue)
                 if action == 'progress' and elapsed is not None and position is not None:
                     record.expected_origin = position - elapsed
                 if duration is not None:
@@ -400,11 +544,13 @@ class CueTracker:
         # Keep inferred origin separate from the observed continuation position.
         # It remains usable when duration is first supplied in a later update.
         expected_origin = position - (elapsed or 0.0) if position is not None else None
-        record = _Break(cue, rendition, epoch, cue_id, family, position, duration,
-                        semantic, cue.sequence, expected_origin)
+        record = _Break(_pruned_cue(cue), rendition, epoch, cue_id, family, position, duration,
+                        semantic[:5] + ((),), cue.sequence, expected_origin)
         self._breaks[key] = record
+        self._index_add(record)
         if len(self._breaks) > DEDUP_LIMIT:
             _, retired = self._breaks.popitem(last=False)
+            self._index_remove(retired)
             self._unresolved(retired, 'retention_limit')
         if classification != 'in_progress':
             self._emit('break_start', cue, rendition, epoch, position=position,
@@ -422,3 +568,8 @@ class CueTracker:
             self._streams.clear()
             self._seen.clear()
             self._breaks.clear()
+            self._by_scope.clear()
+            self._active_by_scope.clear()
+            self._active_by_rendition.clear()
+            self._scope_max_seq.clear()
+            self._scope_max_count.clear()

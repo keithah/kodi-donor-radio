@@ -348,3 +348,16 @@ def test_overlapping_zero_uri_mutation_at_capacity_keeps_snapshot_without_error(
     changed = ['changed-at-cap', 'epoch15-next']
     assert t.update(playlist(changed), sources(*changed)) == current
     assert t.snapshot() == current
+
+
+def test_endlist_substring_in_title_or_uri_does_not_end_presentation():
+    timeline = AdTimeline(None, 4)
+    body = ('#EXTM3U\n#EXT-X-TARGETDURATION:3\n'
+            '#EXTINF:2.005333,title #EXT-X-ENDLIST here\na.ts\n')
+    assert timeline.update(parse_playlist(body, URL), sources('a')).ended is False
+
+    timeline = AdTimeline(None, 4)
+    body = ('#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXTINF:2.005333,\n'
+            'a.ts?x=#EXT-X-ENDLIST\n')
+    uri_sources = {'http://radio.test/a.ts?x=#EXT-X-ENDLIST': media('a')}
+    assert timeline.update(parse_playlist(body, URL), uri_sources).ended is False
