@@ -172,6 +172,26 @@ def resource_url(session, body):
     return 'http://127.0.0.1:%s' % urlsplit(session.playback_url).port + next(line for line in body.decode().splitlines() if not line.startswith('#'))
 
 
+def test_client_gone_detects_half_close_and_ignores_live_socket():
+    import socket
+    from relay import _client_gone
+    a, b = socket.socketpair()
+    try:
+        assert _client_gone(a) is False
+        b.sendall(b'hi')
+        assert _client_gone(a) is False
+        data = a.recv(2)
+        assert data == b'hi'
+        b.shutdown(socket.SHUT_WR)
+        # peer half-closed after we drained data: EOF is "gone"
+        assert _client_gone(a) is True
+    finally:
+        try: a.close()
+        except OSError: pass
+        try: b.close()
+        except OSError: pass
+
+
 def test_continuous_uses_probe_replays_prefix_and_exact_audio(relay, origin):
     s = create(relay, origin, '/audio')
     status, headers, body = request(s.playback_url)

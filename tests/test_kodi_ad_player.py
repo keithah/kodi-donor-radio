@@ -997,3 +997,29 @@ def test_sample_survives_callback_close_during_clock_emit(monkeypatch):
     release.set()
     worker.join(5)
     assert not worker.is_alive() and errors == []
+
+
+def test_callbacks_survive_close_when_mapper_cleared(monkeypatch):
+    session = _session()
+    session.ad_enabled = True
+    session.continuous_playback_url = 'http://127.0.0.1:32123/continuous/x?b=0&f=99'
+    session.fixture_clock_qualified = True
+    monkeypatch.setattr('kodi_ad_player.BeaconWorker', lambda *_a, **_k: SimpleNamespace(enqueue=lambda *a: True, close=lambda: None))
+    adapter = KodiAdPlayback(SimpleNamespace(get=lambda identity: session, sink=SimpleNamespace(emit=lambda *_: None)),
+                             SimpleNamespace(isPlaying=lambda: False, getTime=lambda: 0.0, getPlayingFile=lambda: session.continuous_playback_url),
+                             client=SimpleNamespace(), fixture_origin='http://127.0.0.1:32123')
+    adapter.bind(session.id)
+    # Simulate the close() race window: mapper cleared but continuous URL still set.
+    adapter._av_started = True
+    adapter._continuous_playback_url = session.continuous_playback_url
+    adapter.mapper = None
+
+    # These callbacks must not AttributeError when mapper is gone mid-lifecycle.
+    adapter.on_playback_started(session.id)
+    adapter.on_av_started(session.id)
+    adapter.on_seek(session.id)
+    adapter.on_pause(session.id)
+    adapter.on_resume(session.id)
+    adapter.on_end('ended', session.id)
+    assert adapter.mapper is None
+    assert adapter.session is None

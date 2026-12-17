@@ -637,10 +637,13 @@ class OwnedClockTransport:
                 if name in self.commands:
                     continue
                 # Attempt every pending command in order even after an
-                # earlier failure: a failed rename/readback usually means the
-                # file is already on disk (contiguity preserved), and the
-                # final stop must reach the native helper regardless. The
-                # first error is reported after the loop.
+                # Continue after a failed revision only when that revision
+                # is already committed on disk (rename succeeded; e.g. a
+                # readback failure). Failures before commit (open/wire/short
+                # write/rename) leave a gap, so stop: publishing later
+                # revisions would strand the native reader at the barrier.
+                # The first error is reported after the loop.
+                on_disk = False
                 temp = '.command-'+uuid.uuid4().hex+'.tmp'
                 try:
                     try:
@@ -654,6 +657,7 @@ class OwnedClockTransport:
                             os.close(fd)
                         _rename_exclusive(self.fd,temp,name)
                         temp = None
+                        on_disk = True
                     finally:
                         if temp is not None:
                             try:
@@ -664,6 +668,15 @@ class OwnedClockTransport:
                 except (OSError,ValueError,OwnedTransportError) as exc:
                     if first_error is None:
                         first_error = exc
+                    if not on_disk:
+                        # A pre-existing file means the revision is already on
+                        # disk (e.g. EEXIST collision). Only stop when the
+                        # revision never reached disk.
+                        try:
+                            os.stat(name, dir_fd=self.fd)
+                            on_disk = True
+                        except OSError:
+                            break
             if first_error is not None:
                 raise first_error
         except (OSError,ValueError,OwnedTransportError) as exc:
