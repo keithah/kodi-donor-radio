@@ -109,10 +109,10 @@ player time 260.4 seconds; patched builds of both reached natural EOF with no
 gap. The midroll and all six loopback events were placed correctly across the
 moving window and both ad discontinuities; backward and in-ad forward seeks
 suppressed later events. The qualified launch now also accepts 22.2.11, which
-Kodi 22's repository then served. In three further runs on
-2026-12-21 and 2026-12-23 the released 22.2.12, which
-contains the fix, reached natural EOF with all six events, and seeks still
-suppressed later events; audio was not captured. It is accepted too. Details:
+Kodi 22's repository then served. The released 22.2.12
+contains the fix and is accepted too: on 2026-12-21 one run reached natural EOF
+with all six events, and on 2026-12-23 two seek runs suppressed later events.
+Audio was not captured in those three runs. Details:
 [`kodi-22-hls-eof-2026-11-19.md`](superpowers/reports/kodi-22-hls-eof-2026-11-19.md).
 
 ## Network pre-roll against the Live365 test zone — 2026-11-17

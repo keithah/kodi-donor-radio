@@ -101,7 +101,7 @@ upstream outage.
 
 The continuous transport therefore does not require a Kodi core patch. The
 optional FFmpegDirect change addresses its startup buffering policy separately.
-Stock 22.2.10 startup still exhibits resampling/correction behavior; the private patch
+Stock 22.2.10 and 22.2.11 startup still exhibits resampling/correction behavior; the private patch
 is not represented as a released dependency. Released 22.2.12 includes a revised
 form of it; startup audio has not been measured there.
 
