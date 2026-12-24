@@ -110,8 +110,8 @@ gap. The midroll and all six loopback events were placed correctly across the
 moving window and both ad discontinuities; backward and in-ad forward seeks
 suppressed later events. The qualified launch now also accepts 22.2.11, which
 Kodi 22's repository then served. On 2026-12-21 the released 22.2.12, which
-contains the fix, reached natural EOF with all six events in one run without
-audio capture, and is accepted too. Details:
+contains the fix, reached natural EOF with all six events, and seeks still
+suppressed later events; audio was not captured. It is accepted too. Details:
 [`kodi-22-hls-eof-2026-11-19.md`](superpowers/reports/kodi-22-hls-eof-2026-11-19.md).
 
 ## Network pre-roll against the Live365 test zone — 2026-11-17

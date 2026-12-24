@@ -55,8 +55,8 @@ with a matching Kodi SDK/dependency installation to reproduce a native build.
 The controlled continuous AAC clock remains diagnostic in the radio addon.
 Neither this patch nor the unit test establishes billable playback evidence;
 startup, extended-window, pause/seek, and starvation capture acceptance is a
-separate gate. Stock FFmpegDirect retains the startup limitation until an
-upstream fix is accepted and released.
+separate gate. Stock FFmpegDirect 22.2.10 and 22.2.11 retain the startup
+limitation; 22.2.12 includes the upstream fix.
 
 ## Owned AAC renderer lab patch (LAB ONLY)
 
