@@ -351,10 +351,9 @@ def _inputstream_version(addon_id):
     return None
 
 
-# FFmpegDirect releases whose timeshift/demux source the qualified fixture clock
-# was measured on. 22.2.11 changed only build dependencies and its version
-# string (src/ is identical to 22.2.10); Kodi 22's repository serves it.
-_QUALIFIED_FFMPEGDIRECT = ('22.2.10', '22.2.11')
+# FFmpegDirect releases accepted for the qualified fixture clock. 22.2.10 and
+# 22.2.11 have identical src/; 22.2.12 adds the terminal_eof timeshift fix.
+_QUALIFIED_FFMPEGDIRECT = ('22.2.10', '22.2.11', '22.2.12')
 
 
 def _inputstream_enabled(addon_id, minimum_major):
@@ -1331,7 +1330,7 @@ def run_plugin(argv):
                 entry.setProperty('inputstream.ffmpegdirect.stream_mode', 'timeshift')
                 entry.setProperty('inputstream.ffmpegdirect.is_realtime_stream', 'false')
                 # The composed fixture route closes only after the source playlist ends (or
-                # fails). Stock 22.2.10/22.2.11 ignore this; patched timeshift then reports Kodi EOF
+                # fails). 22.2.10/22.2.11 ignore this; 22.2.12 timeshift then reports Kodi EOF
                 # instead of caching forever on the closed source.
                 entry.setProperty('inputstream.ffmpegdirect.terminal_eof', 'true')
             elif adaptive:
