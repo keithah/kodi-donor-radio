@@ -90,9 +90,9 @@ def test_failed_player_open_revokes_reserved_launch(launch):
     assert launch.state.messages
 
 
-@pytest.mark.parametrize('version,enabled', [('22.2.12', True), ('22.2.9', True),
+@pytest.mark.parametrize('version,enabled', [('22.2.13', True), ('22.2.9', True),
                                            ('23.0.0', True), ('22.2.10', False),
-                                           ('22.2.11', False)])
+                                           ('22.2.11', False), ('22.2.12', False)])
 def test_launcher_rejects_unqualified_inputstream_versions(launch, version, enabled):
     launch.behavior.version, launch.behavior.enabled = version, enabled
     launch.run()
@@ -112,10 +112,8 @@ def test_resolver_qualifies_only_exact_selected_aac_after_preflight(launch):
     assert not launch.calls.cancelled and not launch.calls.stopped
 
 
-@pytest.mark.parametrize('version', ['22.2.10', '22.2.11'])
+@pytest.mark.parametrize('version', ['22.2.10', '22.2.11', '22.2.12'])
 def test_qualified_ffmpegdirect_releases_launch_and_qualify(launch, version):
-    # 22.2.11 changed only build dependencies and its version string; its
-    # src/ tree is identical to 22.2.10, and Kodi 22's repository serves it.
     launch.behavior.version = version
     launch.run()
     assert launch.calls.reserved
@@ -138,7 +136,7 @@ def test_fallback_never_qualifies_launch(launch, failure):
     elif failure == 'disabled':
         launch.behavior.enabled = False
     elif failure == 'version':
-        launch.behavior.version = '22.2.12'
+        launch.behavior.version = '22.2.13'
     else:
         launch.result.pop('adaptive_playback_url')
     launch.run(mode='play_fixture', handle=7, nonce=NONCE)

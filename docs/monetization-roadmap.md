@@ -18,7 +18,8 @@ and did not reach natural EOF. On 2026-11-19 that stall was traced to stock
 FFmpegDirect timeshift never reporting end of stream: with the
 `timeshift-startup-eof` patch, Kodi 22 RC2 captures reached natural EOF with no
 gap and kept all six events aligned across the moving window and both ad
-discontinuities, while stock 22.2.10 and 22.2.11 still stall. No production
+discontinuities, while stock 22.2.10 and 22.2.11 still stall. Released 22.2.12
+contains the fix and also reached natural EOF (audio not captured). No production
 success beacons are enabled;
 `docs/superpowers/reports/kodi-22-hls-eof-2026-11-19.md` is the current
 acceptance status. The native lab is preserved as optional source
