@@ -731,3 +731,12 @@ def test_favorite_refresh_atomic_write_failure_preserves_file(tmp_path, monkeypa
     with pytest.raises(OSError):
         store.refresh([m.StationSummary('a', 'Updated')])
     assert store.path.read_bytes() == before
+
+
+def test_store_writes_when_storage_rejects_chmod(tmp_path, monkeypatch):
+    m = ui()
+    def refuse(path, mode): raise OSError('modes unsupported')
+    monkeypatch.setattr(m.os, 'chmod', refuse)
+    store = m.RecentSearchStore(tmp_path / 'profile')
+    store.record('jazz', 'name', '2026-01-01T00:00:00+00:00')
+    assert [r.query for r in store.list()] == ['jazz']

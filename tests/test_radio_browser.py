@@ -49,7 +49,7 @@ def test_search_failover_unicode_pagination_and_malformed_isolation():
     assert transport.calls[0][0].startswith('https://one.example/json/stations/search?')
     assert transport.calls[1][0].startswith('https://two.example/json/stations/search?')
     for call, offset in [(transport.calls[1], '0'), (transport.calls[2], '50')]:
-        assert parse_qs(urlsplit(call[0]).query) == {'name': ['Café 音'], 'country': ['France'], 'countryExact': ['true'], 'tag': ['jazz'], 'tagExact': ['true'], 'offset': [offset], 'limit': ['50'], 'hidebroken': ['true']}
+        assert parse_qs(urlsplit(call[0]).query) == {'name': ['Café 音'], 'country': ['France'], 'countryExact': ['true'], 'tag': ['jazz'], 'tagExact': ['true'], 'offset': [offset], 'limit': ['50'], 'hidebroken': ['true'], 'order': ['clickcount'], 'reverse': ['true']}
         assert call[1]['User-Agent'] == 'kodi-donor-radio/0.1.0'
 
 
@@ -59,7 +59,7 @@ def test_countries_and_tags_are_bounded_and_paginated():
     assert rb.tags(0) == ['jazz']
     assert rb.tags(50) == []
     assert '/json/countries?' in transport.calls[0][0]
-    assert parse_qs(urlsplit(transport.calls[2][0]).query) == {'offset': ['50'], 'limit': ['50']}
+    assert parse_qs(urlsplit(transport.calls[2][0]).query) == {'offset': ['50'], 'limit': ['50'], 'order': ['stationcount'], 'reverse': ['true']}
 
 
 def test_tag_page_uses_raw_row_count_for_continuation():
@@ -298,7 +298,8 @@ def test_selected_categories_are_exact_but_name_search_remains_partial(country,t
     assert rb.search('Radio', country, tag, 50, limit=25) == []
     query = parse_qs(urlsplit(transport.calls[0][0]).query, keep_blank_values=True)
     assert query == dict({'name':['Radio'], 'country':[country], 'tag':[tag],
-                          'offset':['50'], 'limit':['25'], 'hidebroken':['true']}, **exact)
+                          'offset':['50'], 'limit':['25'], 'hidebroken':['true'],
+                          'order':['clickcount'], 'reverse':['true']}, **exact)
 
 
 def test_station_optional_metadata_is_parsed_and_bounded():
@@ -433,3 +434,38 @@ def test_favorite_refresh_uuid_batch_accepts_fifty_ids():
     rb, transport = browser([Reply(b'[]')])
     assert rb.by_uuids(['s-%d' % i for i in range(50)]) == []
     assert len(parse_qs(urlsplit(transport.calls[0][0]).query)['uuids'][0].split(',')) == 50
+
+
+def test_station_search_and_tag_list_are_popularity_ordered():
+    rb, transport = browser([Reply(b'[]'), Reply(b'[]')])
+    rb.search('jazz', '', '', 0)
+    rb.tags_page(0, 50)
+    search, tags = (parse_qs(urlsplit(call[0]).query) for call in transport.calls)
+    assert (search['order'], search['reverse']) == (['clickcount'], ['true'])
+    assert (tags['order'], tags['reverse']) == (['stationcount'], ['true'])
+
+
+def test_mirror_discovery_falls_back_to_known_mirrors_without_reverse_dns(monkeypatch):
+    import radio_browser
+    import socket
+    monkeypatch.setattr(socket, 'getaddrinfo', lambda host, port, **kw: [(2, 1, 6, '', ('8.8.8.8', 443))])
+    def no_reverse(ip): raise OSError('no PTR')
+    monkeypatch.setattr(socket, 'gethostbyaddr', no_reverse)
+    mirrors = radio_browser.discover_mirrors()
+    assert 'https://de1.api.radio-browser.info' in mirrors and len(mirrors) >= 3
+    assert all(m.startswith('https://') and m.endswith('.api.radio-browser.info') for m in mirrors)
+
+
+def test_geographic_radius_is_filtered_by_the_directory():
+    rb, transport = browser([Reply(b'[]')])
+    assert rb.geographic('FR', 0, 50, near=(48.5, 2.25, 40)) == ([], False)
+    query = parse_qs(urlsplit(transport.calls[0][0]).query)
+    assert (query['geo_lat'], query['geo_long'], query['geo_distance']) == (['48.5'], ['2.25'], ['40000'])
+    assert (query['order'], query['reverse'], query['countrycode']) == (['clickcount'], ['true'], ['FR'])
+
+
+@pytest.mark.parametrize('near', [(91, 0, 10), (0, 181, 10), (0, 0, 0), (0, 0, float('nan')), (None, 0, 10)])
+def test_invalid_geographic_centre_never_reaches_network(near):
+    rb, transport = browser([])
+    with pytest.raises(ValueError): rb.geographic('', 0, 50, near=near)
+    assert transport.calls == []

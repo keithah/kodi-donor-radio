@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Kodi-only UI and service boundary; all media passes through the embedded relay."""
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 import json
@@ -30,7 +30,7 @@ from models import Station
 from network_ads import NetworkAdConfig, NetworkAdService, validate_tag_url
 from radio_browser import RadioBrowser
 from radio_ui import (DirectoryCacheStore, FavoriteStore, HistoryStore, PlaceStore, RecentSearchStore, StationSummary,
-                      coordinates, safe_favicon, station_identifier, stations_in_radius)
+                      coordinates, distance_km, safe_favicon, station_identifier, stations_in_radius)
 from relay import RelayServer
 from sessions import SessionManager
 from icy_marker_store import IcyMarkerStore
@@ -61,7 +61,8 @@ def profile_path():
 def _private_profile(profile):
     profile = Path(profile)
     profile.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(str(profile), 0o700)
+    with suppress(OSError):  # Android storage may not support modes.
+        os.chmod(str(profile), 0o700)
     return profile
 
 
@@ -104,7 +105,8 @@ def publish_descriptor(profile, descriptor):
                 json.dump(asdict(descriptor), output)
                 output.flush()
                 os.fsync(output.fileno())
-            os.chmod(filename, 0o600)
+            with suppress(OSError):
+                os.chmod(filename, 0o600)
             os.replace(filename, str(profile / 'service.json'))
         finally:
             if os.path.exists(filename):
@@ -684,7 +686,8 @@ def _place_stations(browser, place, offset, cancel):
     for _ in range(GEO_SCAN_PAGES):
         if cancel.is_set():
             raise Cancelled('Request cancelled')
-        stations, more = browser.geographic(place.country_code, cursor, PAGE_SIZE)
+        stations, more = browser.geographic(place.country_code, cursor, PAGE_SIZE,
+                                            near=(place.latitude, place.longitude, place.radius_km))
         cursor += PAGE_SIZE
         matches = stations_in_radius(stations, place)
         matches.sort(key=lambda station: (-station.click_count, station.name.casefold(), station.uuid))
@@ -908,12 +911,20 @@ def _map_view(place=None, station=None):
     return MapView(north, south, west, east, 1000, 650)
 
 
-def _map_stations(browser, country_code, selected_station, cancel):
+def _view_near(view):
+    """Circle covering the map view, for the directory's distance filter."""
+    latitude = (view.north + view.south) / 2
+    longitude = (view.west + (view.east - view.west) % 360 / 2 + 180) % 360 - 180
+    return latitude, longitude, max(distance_km(latitude, longitude, edge, view.east)
+                                    for edge in (view.north, view.south))
+
+
+def _map_stations(browser, country_code, selected_station, cancel, near=None):
     stations, offset = [], 0
     for _ in range(GEO_SCAN_PAGES):
         if cancel.is_set():
             raise Cancelled('Request cancelled')
-        page, more = browser.geographic(country_code, offset, PAGE_SIZE)
+        page, more = browser.geographic(country_code, offset, PAGE_SIZE, **({'near': near} if near else {}))
         stations.extend(page[:PAGE_SIZE])
         offset += PAGE_SIZE
         if not more:
@@ -965,8 +976,10 @@ def _open_map(params, monitor, cancel, base):
     try:
         key = _cache_key(country_code, *(float(value) + 0.0 for value in
                          (view.north, view.south, view.west, view.east)), view.width, view.height)
+        # The whole-world view has no centre; a centred view never spans both poles.
+        near = _view_near(view) if view.north - view.south < 180 else None
         stations, _ = _directory_page('map', key,
-            lambda: (_map_stations(browser, country_code, None, cancel), None), monitor, cancel)
+            lambda: (_map_stations(browser, country_code, None, cancel, near), None), monitor, cancel)
     except Cancelled:
         raise
     except (OSError, ValueError, TypeError):
@@ -1464,10 +1477,11 @@ def run_plugin(argv):
             country, tag = _query_text(params.get('country', '')), _query_text(params.get('tag', ''))
             if action == 'search' and 'name' not in params:
                 name = xbmcgui.Dialog().input(text(30001))
-                if not name:
-                    listing_succeeded = False
-                    return
-                name = _query_text(name)
+                listing_succeeded = False
+                if name:
+                    # A refresh re-runs this URL, so results must live at one that carries the term.
+                    xbmc.executebuiltin('Container.Update(%s)' % url(mode=action, name=_query_text(name)))
+                return
             if action == 'search' and offset == 0 and name.strip():
                 try:
                     RecentSearchStore(profile_path()).record(
@@ -1850,8 +1864,10 @@ class ServiceMonitor(xbmc.Monitor):
 
 def run_service():
     monitor = ServiceMonitor()
+    start_failed = False
     while not monitor.abortRequested():
         server, descriptor, player, network_ads = None, None, None, None
+        tick_failed = False
         try:
             monitor.ad_changed = False
             profile = _private_profile(profile_path())
@@ -1878,6 +1894,8 @@ def run_service():
             player = RelayPlayer(manager, descriptor.port, fixture_origin(), network_ads,
                                  _playback_arbiter())
             publish_descriptor(profile, descriptor)
+            start_failed = False
+            idle_timeout = manager.idle_timeout
             while not monitor.abortRequested() and not monitor.settings_changed:
                 if monitor.ad_changed:
                     monitor.ad_changed = False
@@ -1887,14 +1905,29 @@ def run_service():
                         # An incomplete edit must not retire the playing session.
                         pass
                     _load_network_ads(network_ads)
-                manager.expire()
-                player.sample_ads()
+                try:
+                    # Only relay requests refresh a session, and a paused item makes
+                    # none, so idleness cannot retire what Kodi still holds.
+                    manager.idle_timeout = (float('inf') if player.owned is not None
+                                            and player.isPlaying() else idle_timeout)
+                    manager.expire()
+                    player.sample_ads()
+                except (OSError, ValueError):
+                    raise
+                except Exception as error:
+                    if not tick_failed:
+                        tick_failed = True
+                        xbmc.log('Radio service tick failed: %s' % type(error).__name__, xbmc.LOGERROR)
                 if monitor.waitForAbort(.25): break
         except (OSError, ValueError):
-            xbmcgui.Dialog().notification(text(30000), text(30014), xbmcgui.NOTIFICATION_ERROR, 5000)
-            # Stay subscribed so correcting settings can restart a failed service.
+            if not start_failed:
+                start_failed = True
+                xbmcgui.Dialog().notification(text(30000), text(30014), xbmcgui.NOTIFICATION_ERROR, 5000)
+            # Stay subscribed so correcting settings can restart a failed service;
+            # retry anyway after 30 s in case the cause was transient.
+            retry_at = time.monotonic() + 30
             while (not monitor.abortRequested() and not monitor.settings_changed
-                   and not monitor.ad_changed):
+                   and not monitor.ad_changed and time.monotonic() < retry_at):
                 if monitor.waitForAbort(.5): break
         finally:
             if player is not None:

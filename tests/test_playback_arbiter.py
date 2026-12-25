@@ -155,3 +155,15 @@ def test_active_stop_marker_uses_monotonic_time_not_wall_clock(tmp_path, monkeyp
     monkeypatch.setattr(module.time, 'time', lambda: -3600)
 
     assert arbiter._stop_pending()
+
+
+def test_profile_lock_works_when_storage_rejects_chmod(tmp_path, monkeypatch):
+    module = load_module()
+    def refuse(path, mode): raise OSError('modes unsupported')
+    monkeypatch.setattr(module.os, 'chmod', refuse)
+    with module.profile_file_lock(tmp_path / 'x.lock'):
+        pass
+    arbiter = module.PlaybackStartArbiter(tmp_path / 'start.lock')
+    started = []
+    arbiter.start_if_available(lambda: True, lambda: started.append(True))
+    assert started == [True]
