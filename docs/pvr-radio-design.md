@@ -56,16 +56,14 @@ this repository.
   at growing intervals up to 5 minutes. Nothing is kept by `pvr.radio` itself,
   so on a first start with no network the Radio section is empty until a retry
   succeeds.
-- **Radio Browser use.** Requests carry the User-Agent `pvr.radio` and go to
-  the round-robin host `all.api.radio-browser.info`, without the Python
-  add-on's mirror discovery. Place searches ask for working stations only;
-  favorites are listed whatever their state. Station details are fetched again
-  when a favorite or place changes, or after 24 hours.
+- **Radio Browser use.** Requests carry the User-Agent `pvr.radio/<version>`.
+  Station details are fetched when Kodi starts, when a favorite or place
+  changes, after 24 hours, and on each retry after a failure.
 
 ## Where it departs from this project's rules
 
-These follow from the stand-alone decision and are for Keith to accept or
-change, not settled policy:
+"The spec" below is `donor-radio-spec.md`. These follow from the stand-alone
+decision and are for Keith to accept or change, not settled policy:
 
 - **Station URL safety.** The Python add-on resolves every station address and
   refuses non-public destinations before its relay connects (`url_policy.py`).
@@ -73,7 +71,8 @@ change, not settled policy:
   addresses that are not plain `http(s)`, that carry a `|` (which Kodi reads as
   request options such as method, body and headers), that hold credentials, or
   that name `localhost` or a loopback, private, link-local or multicast IP
-  address (numeric hosts only as plain `a.b.c.d`, no IPv6 literals). A host
+  address. Every IPv6 literal and every numeric host not written as plain
+  `a.b.c.d` (decimal, hex or octal spellings of an address) is dropped too. A host
   name that resolves to a private address, including one that changes its
   answer between lookups, or a redirect to one, is not caught.
 - **Remote logos.** The spec has the Python add-on use bundled artwork and
@@ -85,6 +84,19 @@ change, not settled policy:
 - **Click reports.** The spec has one Radio Browser click reported per
   deliberate play. `pvr.radio` reports none; adding it means one more request
   from the add-on each time a channel is tuned.
+- **Raw stream address and no vote.** The spec never hands Kodi's skin the raw
+  stream address and offers a vote action on each station. A PVR channel is
+  the raw address, and there is no vote action.
+- **One fixed Radio Browser host.** The spec finds a mirror at start and moves
+  to the next on error. `pvr.radio` sends everything to the round-robin name
+  `all.api.radio-browser.info` and retries later on error.
+- **Broken favorites are listed.** The spec filters out stations flagged
+  broken. Place searches do; a favorite is listed whatever its flag, because
+  the listener chose it. A station with no usable stream address has no
+  channel.
+- **No local cache.** The spec keeps listings usable through a short outage
+  from local caches. `pvr.radio` keeps nothing itself and relies on the
+  channels Kodi has stored.
 - **Play history.** The spec records each play in the Python add-on's history
   and in a favorite's last-played time. A station tuned from the Radio section
   updates neither, because `pvr.radio` never writes to the Python profile, so
