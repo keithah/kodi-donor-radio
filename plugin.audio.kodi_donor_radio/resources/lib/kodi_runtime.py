@@ -1915,10 +1915,10 @@ def run_service():
                     try:
                         step()
                     except Exception as error:
-                        name = type(error).__name__
+                        name = '%s: %s' % (step.__name__, type(error).__name__)
                         if name not in tick_failed:
                             tick_failed.add(name)
-                            xbmc.log('Radio service tick failed: %s' % name, xbmc.LOGERROR)
+                            xbmc.log('Radio service tick failed in %s' % name, xbmc.LOGERROR)
                 if monitor.waitForAbort(.25): break
         except (OSError, ValueError):
             if not start_failed:
@@ -1930,6 +1930,8 @@ def run_service():
             while (not monitor.abortRequested() and not monitor.settings_changed
                    and not monitor.ad_changed and time.monotonic() < retry_at):
                 if monitor.waitForAbort(.5): break
+            # A settings edit that still fails must say so; a timed retry stays quiet.
+            start_failed = time.monotonic() >= retry_at
         finally:
             if player is not None:
                 player.ads.close()

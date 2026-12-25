@@ -1045,7 +1045,8 @@ def test_continuous_gives_up_after_five_failed_reconnects(monkeypatch):
     assert len(calls) == 6 and session.cancel.is_set()
 
 
-@pytest.mark.parametrize('stable, headers', [(10, {}), (0, {'content-length': '4'}), (0, {})])
+@pytest.mark.parametrize('stable, headers', [
+    (10, {'icy-name': 'Live'}), (0, {'content-length': '4', 'icy-name': 'Live'}), (0, {})])
 def test_continuous_does_not_reconnect_short_lived_or_fixed_length_upstream(monkeypatch, stable, headers):
     server, manager, session, calls = _reconnecting_relay(
         monkeypatch, [_Upstream([b'abcd'], **headers), _Upstream([b'again'])], stable=stable)
@@ -1058,12 +1059,13 @@ def test_continuous_does_not_reconnect_short_lived_or_fixed_length_upstream(monk
 
 def test_stop_interrupts_reconnect_backoff(monkeypatch):
     server, manager, session, calls = _reconnecting_relay(
-        monkeypatch, [_Upstream([b'abcd'])], delays=(30,) * 5)
+        monkeypatch, [_Upstream([b'abcd'], **{'icy-name': 'Live'})], delays=(30,) * 5)
     try:
         worker = threading.Thread(target=request, args=(session.playback_url,),
                                   kwargs={'timeout': 5}, daemon=True)
         worker.start()
         time.sleep(.3)
+        assert worker.is_alive()  # Held in the backoff, not finished.
         manager.stop(session.id)
         worker.join(2)
         assert not worker.is_alive() and len(calls) == 1

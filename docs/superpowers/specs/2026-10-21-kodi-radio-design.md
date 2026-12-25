@@ -56,7 +56,7 @@ Use deterministic local HTTP fixtures with valid playable audio and rolling HLS 
 
 Test continuous audio with metadata split across arbitrary network reads; HLS cue-out/in; date-range updates; repeated windows; joining mid-break; missing cue-in; discontinuities; reused IDs; redirects; relative URLs; byte ranges; malformed cues; disconnects; cancellation; and resource bounds. Negative fixtures include ordinary titles, generic date ranges, and discontinuities without cues.
 
-Integration tests must prove that inspected playlists are those delivered downstream, that continuous playback uses one upstream connection per session, and that audio payload is unchanged. Compare emitted events with expected fixture timelines. Test opaque session routing and rejection of arbitrary upstream requests.
+Integration tests must prove that inspected playlists are those delivered downstream, that continuous playback uses one upstream connection at a time per session (a dropped upstream may be re-resolved and replaced, with metadata always read from the connection whose audio is relayed), and that audio payload is unchanged. Compare emitted events with expected fixture timelines. Test opaque session routing and rejection of arbitrary upstream requests.
 
 Live Radio Browser checks validate discovery and a small sample of reachable stations, without requiring those stations to expose ads. A real Kodi playback smoke test is required to claim Kodi runtime compatibility; pure-Python tests alone are insufficient. Report unavailable Kodi execution explicitly.
 

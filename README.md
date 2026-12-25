@@ -142,7 +142,7 @@ briefly push the total above 8.
 
 Every parameter in the partner's integration guide that applies to a radio app is
 sent, URL encoded. Values already present in the configured tag are never
-overridden, except `{NAME}` placeholders: those are filled from the table below
+overridden, except `{NAME}` or `%%NAME%%` placeholders: those are filled from the table below
 or dropped. When the tag asks for them, `ip` (same rule as `X-Device-IP`) and
 `user_agent` are also sent as query fields.
 

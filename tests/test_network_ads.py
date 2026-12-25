@@ -1089,3 +1089,13 @@ def test_macro_like_station_text_is_not_rewritten():
     url = build_request(config(tag_url=TEST_TAG + '&cb=[CACHEBUSTING]'), station)[0]
     query = parse_qs(urlsplit(url).query)
     assert query['publisher_name'] == ['[TIMESTAMP] FM'] and query['cb'][0].isdigit()
+
+
+def test_shipped_default_tag_builds_a_request_without_placeholders():
+    import xml.etree.ElementTree as ET
+    from pathlib import Path
+    settings = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/settings.xml'
+    [default] = [item.findtext('default') for item in ET.parse(str(settings)).iter('setting')
+                 if item.get('id') == 'network_vast_url']
+    url = build_request(config(tag_url=validate_tag_url(default)), STATION)[0]
+    assert '{' not in url and '%7B' not in url and 'zoneId=' in url and 'position=pre' in url

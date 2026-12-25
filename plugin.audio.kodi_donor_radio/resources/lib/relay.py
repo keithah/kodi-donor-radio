@@ -596,7 +596,7 @@ class _Handler(BaseHTTPRequestHandler):
             return response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
         mime = media_type(response)
         block = session.source.initial_bytes
-        retries = len(_RECONNECT_DELAYS)  # None until this upstream proves stable.
+        retries = len(_RECONNECT_DELAYS)  # Starts spent: no retry until this upstream proves stable.
         connected = time.monotonic()
         try:
             while not session.cancel.is_set():
