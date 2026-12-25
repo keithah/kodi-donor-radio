@@ -6,7 +6,7 @@ import threading
 import time
 from contextlib import contextmanager
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 import pytest
 
@@ -109,7 +109,7 @@ def test_request_keeps_tag_values_and_omits_unknown_optionals(monkeypatch):
     assert 'X-Device-IP' not in headers
 
 
-@pytest.mark.parametrize('value', ['http://ssp.example/t?zoneId=z', 'https://ssp.example/t',
+@pytest.mark.parametrize('value', ['http://ssp.example/t?zoneId=z', 'https://u:p@ssp.example/t',
                                    'https://ssp.example/t?zoneId=z&position=side', ''])
 def test_tag_validation_rejects_unsafe_or_incomplete_tags(value):
     with pytest.raises(ValueError):
@@ -357,7 +357,7 @@ def test_new_prepare_never_evicts_the_pod_on_air():
     follow = 'plugin://plugin.audio.kodi_donor_radio/?mode=play'
     pod = svc.prepare(STATION, threading.Event(), follow)
     play(svc, clock, pod[0]['token'], 1)
-    clock.now += 1
+    clock.now += 300  # Past the frequency cap, so the second break is really prepared.
     svc.prepare(STATION, threading.Event(), follow)  # Abandoned second break.
     assert all(svc.media(item['token']) is not None for item in pod)
     assert svc.finish(pod[0]['token'], 'ended') == pod[1]['url']
@@ -634,6 +634,7 @@ def test_reserved_selection_stops_an_older_break_before_the_preroll_request():
         reserved = control.reserve_selection()  # The listener picks B; lookup not done yet.
         assert reserved == 2 and server.manager.selection_count() == 2
         assert svc.media(second['token']) is None  # A's unstarted creative is refused already.
+        clock.now += 300  # Past the frequency cap, so B's break is really requested.
         # B's pre-roll request takes the reserved place instead of a new one.
         items = control.prepare_network_ads(STATION, follow, selection=reserved)
         assert items and server.manager.selection_count() == 2
@@ -962,3 +963,106 @@ def test_retained_bytes_are_capped_without_evicting_the_pod_on_air(monkeypatch):
     assert live.token in svc._items and spare.token in svc._items
     assert oldest.token not in svc._items
     svc.close()
+
+
+def test_tag_without_zone_id_is_accepted():
+    tag = 'https://ads.example/vast?pid=123&position=pre'
+    assert validate_tag_url(tag) == tag
+    assert build_request(config(tag_url=tag), STATION)[0].startswith('https://ads.example/vast?pid=123')
+
+
+def test_tag_and_wrapper_macros_are_filled():
+    url, _ = build_request(config(tag_url='https://ssp/tag?cb=[CACHEBUSTING]&ts=%5BTIMESTAMP%5D&x=[OTHER]'),
+                           STATION)
+    query = parse_qs(urlsplit(url).query)
+    assert query['cb'][0].isdigit() and query['ts'][0].endswith('Z') and query['x'] == ['[OTHER]']
+    wrapper = ('<Ad id="w"><Wrapper><VASTAdTagURI><![CDATA[https://inner/vast?cb=[CACHEBUSTING]]]>'
+               '</VASTAdTagURI></Wrapper></Ad>')
+    client = FakeClient({'https://ssp': (200, vast(wrapper)),
+                         'https://inner': (200, vast(inline('x', None)))})
+    NetworkVastResolver(client).resolve(url, {}, threading.Event())
+    assert parse_qs(urlsplit(client.requests[1][0]).query)['cb'][0].isdigit()
+
+
+REAL_20S = _MP3_FRAME * 766 + b'TAG' + b'\x00' * 125  # 766 frames of 1152 samples at 44.1 kHz.
+
+
+def test_quartiles_and_complete_follow_the_measured_mp3_length():
+    svc, client, clock, events = service(inline('a', '1'), media=REAL_20S)  # Declared 30 s.
+    [item] = svc.prepare(STATION, threading.Event())
+    assert item['duration'] == pytest.approx(20.01, abs=.01)
+    play(svc, clock, item['token'], 20)
+    svc.finish(item['token'], 'ended')
+    hits = beacons(svc, client)
+    assert 'https://t.example/e?e=thirdQuartile' in hits and 'https://t.example/e?e=complete' in hits
+    svc.close()
+
+
+def test_measured_length_over_the_limit_is_rejected(monkeypatch):
+    monkeypatch.setattr('network_ads._MAX_DURATION', 10)
+    svc, client, clock, events = service(inline('a', '1', duration='00:00:05'), media=REAL_20S)
+    assert svc.prepare(STATION, threading.Event()) == []
+    assert 'https://t.example/err?c=202&a=a' in beacons(svc, client)
+    svc.close()
+
+
+def test_whole_prepare_fits_ten_seconds():
+    svc, client, clock, events = service(inline('a', '1'), inline('b', '2'))
+    deadlines, plain_open = [], client.open
+    def recording(url, headers, cancel, deadline=None, **kwargs):
+        deadlines.append(deadline)
+        return plain_open(url, headers, cancel, deadline=deadline, **kwargs)
+    client.open = recording
+    started = time.monotonic()
+    assert len(svc.prepare(STATION, threading.Event())) == 2
+    assert len(deadlines) == 3 and all(d <= started + 10.5 for d in deadlines)
+    svc.close()
+
+
+def test_preroll_is_capped_from_the_last_one_that_started():
+    svc, client, clock, events = service(inline('a', '1'))
+    [first] = svc.prepare(STATION, threading.Event())
+    assert len(svc.prepare(STATION, threading.Event())) == 1  # Nothing played yet: no cap.
+    play(svc, clock, first['token'], 1)
+    asked = len(client.requests)
+    clock.now += 298
+    assert svc.prepare(STATION, threading.Event()) == []
+    assert [url for url, _ in client.requests[asked:] if url.startswith('https://ssp')] == []
+    clock.now += 2
+    assert len(svc.prepare(STATION, threading.Event())) == 1
+    svc.close()
+
+
+def test_empty_vast_fires_its_root_error_url():
+    empty = ('<?xml version="1.0"?><VAST version="4.2">'
+             '<Error><![CDATA[https://t.example/noad?c=[ERRORCODE]]]></Error></VAST>').encode()
+    svc, client, clock, events = service()
+    client.routes['https://ssp'] = (200, empty)
+    assert svc.prepare(STATION, threading.Event()) == []
+    assert 'https://t.example/noad?c=303' in beacons(svc, client)
+    svc.close()
+
+
+def test_tracking_url_with_a_space_is_kept():
+    ad = inline('a', '1').replace('https://t.example/imp?a=a', 'https://t.example/imp?a=a b')
+    [resolved] = _resolver(vast(ad))[0].resolve(TEST_TAG, {}, threading.Event())
+    assert resolved.impressions == ('https://t.example/imp?a=a%20b',)
+
+
+def test_partner_placeholders_are_filled_or_dropped_never_sent_literally():
+    tag = ('https://ssp.audiocdn.com/vast/tag?zoneId=z1&position=pre&content_genre={GENRE}'
+           '&content_language={LANGUAGE}&app_name=Kodi&bundle_id={BUNDLE_ID}&maid={DEVICE_AD_ID}'
+           '&lmt={LIMIT_AD_TRACKING}&maxAds={NUMBER_OF_ADS}&gdpr={GDPR}&consent={GDPR_CONSENT}'
+           '&ip={LISTENER_IP}&user_agent={LISTENER_USER_AGENT}')
+    url, headers = build_request(config(tag_url=tag, max_ads=2), STATION)
+    query = dict(parse_qsl(urlsplit(url).query))
+    assert '{' not in url and '%7B' not in url
+    assert query == {
+        'zoneId': 'z1', 'position': 'pre', 'content_genre': 'Jazz', 'content_language': 'en',
+        'app_name': 'Kodi', 'bundle_id': 'plugin.audio.kodi_donor_radio', 'maxAds': '2',
+        'ip': '8.8.8.8', 'user_agent': 'Kodi/21.3', 'content_country': 'US',
+        'publisher_name': 'Jazz FM'}
+    assert headers['X-Device-IP'] == '8.8.8.8'
+    # ip and user_agent are query fields only when the partner's tag asks for them.
+    plain = dict(parse_qsl(urlsplit(build_request(config(), STATION)[0]).query))
+    assert 'ip' not in plain and 'user_agent' not in plain

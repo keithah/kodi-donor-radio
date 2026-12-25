@@ -8,8 +8,8 @@ Optional diagnostics record ICY metadata and explicit HLS cue evidence. Opt-in V
 restricted to configured loopback HLS fixtures. A separate, opt-in network
 pre-roll plays MP3 ads from a configured VAST tag (Live365 Audience Network)
 before Radio Browser stations and fires their tracking from observed Kodi
-player time; it is off by default and currently points at the partner's
-development test zone. Experimental fixture success beacons require a qualified
+player time; it is off by default and its default tag is the partner's
+production pre-roll zone. Experimental fixture success beacons require a qualified
 controlled fixture launch. Neither path is production-validated or billable yet.
 
 **Earlier playback validation: Kodi 21.3 Omega on macOS ARM64**, including MP3, AAC,
@@ -121,12 +121,13 @@ See [the live GUI follow-up](docs/testing.md#live-gui-follow-up--2026-10-24).
 ## Network pre-roll (Live365 VAST)
 
 Turn on **Settings → Network pre-roll ads → Play a network pre-roll before
-stations**. The default tag is the always-on development zone
-`https://ssp.audiocdn.com/vast/tag?zoneId=ortb-test-zone&position=pre`. It
-usually returns ads but sometimes returns none, so a station can start without
-a pre-roll even when the tag is correct. A production zone, agreement and
-partner validation are required before going live, and production will not fill
-every request either.
+stations**. The default tag is the production pre-roll zone; its `{NAME}` fields are filled
+from the station and settings, or dropped when unknown. For testing, set the tag
+to the always-on development zone
+`https://ssp.audiocdn.com/vast/tag?zoneId=ortb-test-zone&position=pre`. Neither
+zone fills every request, so a station can start without a pre-roll even when
+the tag is correct. Partner validation of the request data is still required
+before going live.
 
 When a Radio Browser station is chosen, the service requests the tag, keeps the
 returned MP3 creatives in memory, and gives Kodi a loopback

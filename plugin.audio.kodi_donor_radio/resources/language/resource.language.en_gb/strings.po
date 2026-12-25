@@ -533,7 +533,7 @@ msgid "VAST tag URL"
 msgstr ""
 
 msgctxt "#30185"
-msgid "HTTPS tag from the ad network, including zoneId. The default is the always-on development test zone."
+msgid "HTTPS tag from the ad network. The default is the production pre-roll tag."
 msgstr ""
 
 msgctxt "#30186"
