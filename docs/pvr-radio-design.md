@@ -29,22 +29,51 @@ this repository.
 ## How it works
 
 - **Channels.** It reads `favorites.json` and `places.json` from the Python
-  add-on's profile (`addon_data/plugin.audio.radio/`, falling back to
-  `plugin.audio.kodi_donor_radio/`) and never writes there. Those two files and
-  their `schema_version: 1` shape are the whole contract between the add-ons:
-  changing either file's name, location or fields breaks `pvr.radio`.
+  add-on's profile and never writes there. It looks under
+  `addon_data/plugin.audio.radio/` first, the id the Python add-on gets in the
+  open rename (pull request 15), then under `addon_data/plugin.audio.kodi_donor_radio/`,
+  the id it has in this repository today. Those two files and their
+  `schema_version: 1` shape are the whole contract between the add-ons:
+  changing either file's name, location or fields breaks `pvr.radio`. Nothing
+  enforces that contract; this note is its only record.
 - **Favorites** become a "Favorites" group in the listener's order. The files
   hold no stream or logo addresses, so names, logos and stream addresses come
   from one Radio Browser `stations/byuuid` request per 50 favorites.
 - **Each saved place** becomes a group of up to 50 stations from Radio
-  Browser's radius search (`geo_lat`, `geo_long`, `geo_distance`), most-clicked
-  first. This is not the Python add-on's place listing, which filters bounded
-  country pages itself, so the two can show different stations for one place.
+  Browser's radius search (`geo_lat`, `geo_long`, and `geo_distance` in metres,
+  the stored `radius_km` times 1000), most-clicked first. This is not the
+  Python add-on's place listing, which filters bounded country pages itself, so
+  the two can show different stations for one place. Two places with the same
+  name share one group.
 - **Adding and removing.** The listener uses the Python add-on's favorites and
   places as before. `pvr.radio` looks at the two files every 15 seconds and asks
   Kodi to refresh when either changed. With nothing saved, the Radio section is
   empty.
 - **Playing.** Kodi gets the station's stream address and plays it itself.
+- **Failures.** If a file is unreadable or Radio Browser does not answer, Kodi
+  keeps the channels and groups it has, and `pvr.radio` retries at growing
+  intervals up to 5 minutes.
+
+## Where it departs from this project's rules
+
+These follow from the stand-alone decision and are for Keith to accept or
+change, not settled policy:
+
+- **Station URL safety.** The Python add-on resolves every station address and
+  refuses non-public destinations before its relay connects (`url_policy.py`).
+  Here Kodi opens the address, so `pvr.radio` can only check its text: it drops
+  addresses that are not plain `http(s)`, that carry a `|` (which Kodi reads as
+  request options such as method, body and headers), that hold credentials, or
+  that name a loopback, private or link-local IP address. A host name that
+  resolves to a private address, or a redirect to one, is not caught.
+- **Remote logos.** The spec has the Python add-on use bundled artwork and
+  never keep remote image addresses. The task for `pvr.radio` asked for station
+  logos, so Kodi fetches each station's logo from the address Radio Browser
+  lists, under the same text check, and the logo's host sees the listener's IP
+  address.
+- **Click reports.** The spec has one Radio Browser click reported per
+  deliberate play. `pvr.radio` reports none; adding it means one more request
+  from the add-on each time a channel is tuned.
 
 ## What a PVR channel cannot do here
 
@@ -59,14 +88,17 @@ a single item. Consequences:
 - **No relay features**: no relay reconnect, HLS rewriting or ICY marker
   diagnostics. Kodi's own player still showed the station's ICY title in the
   runs below.
-- **No Radio Browser click report** on play, and no programme guide.
+- **No programme guide.**
 
 ## Evidence
 
 2026-12-25, macOS arm64, isolated profiles under the USB sandbox profile from
-`testing.md`. On Kodi 22.0 RC2 and on a Kodi 23.0 alpha1 build the add-on
-loaded on first enable, listed the seeded favorites and a "Seattle" place group
-with names and logos, and played a channel with advancing player time. On
-Kodi 22 removing a favorite removed its channel about 13 seconds later. Kodi
-was muted, so audible output was not confirmed. The build recipe, the result
-table and a screenshot are in the `pvr.radio` README.
+`testing.md`, on Kodi 22.0 RC2 (`20261109-d686683a55`) and a Kodi 23.0 alpha1
+build (`20261203-55ef87a325`). On both, the add-on loaded on first enable,
+listed three seeded favorites and a 23-station "Seattle" place group with names
+and logos, and played a channel with advancing player time. On Kodi 22 only:
+adding or removing a favorite changed the channels 10 to 13 seconds later, and
+starting with an unreadable favorites file kept the stored channels and groups
+until the file was repaired. Not confirmed: audible output (Kodi was muted for
+most runs), a start with no network, and any other platform. The build recipe,
+the result table and a screenshot are in the `pvr.radio` README.
