@@ -43,9 +43,10 @@ this repository.
 - **Each saved place** becomes a group of up to 50 stations from Radio
   Browser's radius search (`geo_lat`, `geo_long`, and `geo_distance` in metres,
   the stored `radius_km` times 1000), most-clicked first. The Python add-on
-  uses the same radius search for a place but also restricts it to the place's
-  country, asks only for stations with coordinates and pages through the
-  results, so the two can show different stations for one place. Two places with the same
+  uses the same radius search for a place but adds its own filters (the
+  place's country when one is stored, stations with coordinates only, and its
+  own distance check and paging), so the two can show different stations for
+  one place. Two places with the same
   name share one group holding both places' stations.
 - **Adding and removing.** The listener uses the Python add-on's favorites and
   places as before. `pvr.radio` looks at the two files every 15 seconds and asks
