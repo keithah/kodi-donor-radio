@@ -14,7 +14,7 @@ def test_explicit_mode_selection_and_request():
         with pytest.raises(ValueError):launcher.player_contract(bad)
     request=launcher.owned_open_request('a'*32,'videoplayer_pcm_v1')
     assert request['params']['options']=={'playername':'VideoPlayer','resume':False}
-    assert request['params']['item']['file']=='plugin://plugin.audio.kodi_donor_radio/?owned_resolve='+('a'*32)+'&player_mode=videoplayer_pcm_v1'
+    assert request['params']['item']['file']=='plugin://plugin.audio.radio/?owned_resolve='+('a'*32)+'&player_mode=videoplayer_pcm_v1'
     with pytest.raises(ValueError):launcher.owned_open_request('../other','videoplayer_pcm_v1')
 
 def test_resolved_properties_bind_core_mode_and_source():
@@ -34,7 +34,7 @@ def test_resolved_properties_bind_core_mode_and_source():
 def test_real_session_resolution_passes_properties_once_and_rejects_mode_conflict(tmp_path,monkeypatch,mode,ready_queue):
     import sys,os,types
     from dataclasses import asdict
-    sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'plugin.audio.kodi_donor_radio/resources/lib'))
+    sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'plugin.audio.radio/resources/lib'))
     import owned_clock
     monkeypatch.setattr(owned_clock,'SESSION_ROOT',tmp_path)
     monkeypatch.setattr(owned_clock,'mach_host_ns',lambda:100)
@@ -57,7 +57,7 @@ def test_real_session_resolution_passes_properties_once_and_rejects_mode_conflic
         def setProperty(self,k,v):self.properties[k]=v
     monkeypatch.setitem(sys.modules,'xbmcgui',types.SimpleNamespace(ListItem=Item))
     monkeypatch.setitem(sys.modules,'xbmcplugin',types.SimpleNamespace(setResolvedUrl=lambda *a:resolved.append(a)))
-    monkeypatch.setattr(sys,'argv',['plugin://plugin.audio.kodi_donor_radio','5'])
+    monkeypatch.setattr(sys,'argv',['plugin://plugin.audio.radio','5'])
     with pytest.raises(ValueError):launcher.resolve_owned(binding.nonce,'paplayer_pcm_v1')
     assert not resolved
     if ready_queue != "valid":
@@ -93,7 +93,7 @@ class VideoControlLaunchTests(unittest.TestCase):
 
 def test_hal_backend_requires_explicit_video_controls_phase_before_open():
     import sys
-    sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'plugin.audio.kodi_donor_radio/resources/lib'))
+    sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'plugin.audio.radio/resources/lib'))
     import owned_hal_gain as h
     b=dict(nonce='a'*32,timeline_sha256='b'*64,first_packet_sha256='c'*64,
         selected_url='http://127.0.0.1:18789/live/index.m3u8',player_mode='videoplayer_video_v1',

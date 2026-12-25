@@ -287,7 +287,7 @@ class _Handler(BaseHTTPRequestHandler):
             if reserved is not None and (type(reserved) is not int or not 0 < reserved < 2 ** 53):
                 return self._reply(400)
             follow_url = data.pop('follow_url')
-            if follow_url and not follow_url.startswith('plugin://plugin.audio.kodi_donor_radio/'):
+            if follow_url and not follow_url.startswith('plugin://plugin.audio.radio/'):
                 return self._reply(400)
             station = Station(**data)
         except (ValueError, UnicodeError, RecursionError):

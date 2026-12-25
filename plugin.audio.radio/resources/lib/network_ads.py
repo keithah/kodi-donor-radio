@@ -31,7 +31,7 @@ from url_policy import origin
 
 
 TEST_TAG = 'https://ssp.audiocdn.com/vast/tag?zoneId=ortb-test-zone&position=pre'
-BUNDLE_ID = 'plugin.audio.kodi_donor_radio'
+BUNDLE_ID = 'plugin.audio.radio'
 EVENTS = ('start', 'firstQuartile', 'midpoint', 'thirdQuartile', 'complete')
 _QUARTILES = (('firstQuartile', .25), ('midpoint', .5), ('thirdQuartile', .75))
 _MAX_XML = 256 * 1024

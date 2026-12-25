@@ -18,7 +18,7 @@ import sys
 import tempfile
 import threading
 
-LIBRARY=Path(__file__).resolve().parents[3]/'plugin.audio.kodi_donor_radio/resources/lib'
+LIBRARY=Path(__file__).resolve().parents[3]/'plugin.audio.radio/resources/lib'
 if str(LIBRARY) not in sys.path:sys.path.insert(0,str(LIBRARY))
 from owned_hal_authorization import FairAuthorizationSlot
 import time

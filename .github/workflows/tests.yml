@@ -54,4 +54,4 @@ jobs:
       - name: Build and check the add-on package
         run: |
           python tools/package_addon.py --output dist
-          python tools/check_package.py dist/plugin.audio.kodi_donor_radio-*.zip
+          python tools/check_package.py dist/plugin.audio.radio-*.zip

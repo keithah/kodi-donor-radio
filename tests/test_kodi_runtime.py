@@ -19,7 +19,7 @@ from models import Station
 from relay import RelayServer
 from sessions import SessionManager
 
-ADDON = Path(__file__).resolve().parents[1] / 'plugin.audio.kodi_donor_radio'
+ADDON = Path(__file__).resolve().parents[1] / 'plugin.audio.radio'
 STATION = Station('station-1', 'Station One', 'https://radio.example/live', 'MP3', False)
 
 
@@ -29,7 +29,7 @@ def station_payload(station):
 
 
 def route(runtime, **params):
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '7', '?' + urlencode(params)])
+    runtime.run_plugin(['plugin://plugin.audio.radio', '7', '?' + urlencode(params)])
 
 
 def install_map_window(monkeypatch):
@@ -98,7 +98,7 @@ def test_station_listing_recovers_when_favorites_are_unreadable(kodi, monkeypatc
     browser.search = lambda *args, **kwargs: [STATION]
     route(runtime, mode='search', name='jazz')
     assert state.items[0][1].label == STATION.name
-    assert ('localized-30121', 'RunPlugin(plugin://plugin.audio.kodi_donor_radio?mode=favorite_add&uuid=station-1)') in state.items[0][1].context
+    assert ('localized-30121', 'RunPlugin(plugin://plugin.audio.radio?mode=favorite_add&uuid=station-1)') in state.items[0][1].context
     assert state.ended == [{'succeeded': True, 'cacheToDisc': False}]
 
 
@@ -279,7 +279,7 @@ def test_root_and_station_context_open_same_shared_map_without_clicks(kodi, monk
     opened = install_map_window(monkeypatch)
     route(runtime, mode='map')
     assert opened[-1].kwargs['selected_uuid'] == '' and opened[-1].modal
-    source = 'plugin://plugin.audio.kodi_donor_radio?mode=tag&tag=jazz'
+    source = 'plugin://plugin.audio.radio?mode=tag&tag=jazz'
     route(runtime, mode='map', uuid=STATION.uuid, origin=source)
     assert opened[-1].kwargs['selected_uuid'] == STATION.uuid and opened[-1].modal
     assert opened[-1].kwargs['stations'] == [runtime.StationSummary.from_station(STATION)]
@@ -391,10 +391,10 @@ def test_map_modal_exit_releases_real_preview_without_reclosing_native_window(ko
     if modal_raises:
         with pytest.raises(RuntimeError, match='native modal aborted'):
             runtime._open_map({}, runtime.xbmc.Monitor(), threading.Event(),
-                              'plugin://plugin.audio.kodi_donor_radio')
+                              'plugin://plugin.audio.radio')
     else:
         runtime._open_map({}, runtime.xbmc.Monitor(), threading.Event(),
-                          'plugin://plugin.audio.kodi_donor_radio')
+                          'plugin://plugin.audio.radio')
     assert not player_state['playing']
     assert events == ['stop-player', ('stop-session', 'c' * 48)]
     assert windows[0]._preview is None and controllers[0]._closed
@@ -800,7 +800,7 @@ def test_chained_ad_that_fails_to_open_falls_through(kodi):
     finished=[]
     def finish(token, reason):
         finished.append((token, reason))
-        return base+'b'*48+'.mp3' if token=='a'*48 else 'plugin://plugin.audio.kodi_donor_radio/?ads=0'
+        return base+'b'*48+'.mp3' if token=='a'*48 else 'plugin://plugin.audio.radio/?ads=0'
     network=SimpleNamespace(
         token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
         finish=finish, observe=lambda *args: None, forget_first=lambda: None, selection_for=lambda token: None)
@@ -1557,7 +1557,7 @@ def test_station_display_metadata_safe_artwork_and_uuid_links(kodi, monkeypatch)
     link, item, folder = state.items[0]
     assert parse_qs(urlsplit(link).query) == {'mode': ['play'], 'uuid': ['a']}
     assert item.label == 'FM 88' and item.label2 == 'San Mateo · AAC 64'
-    expected_art = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/station-monogram.png'
+    expected_art = Path(__file__).parents[1] / 'plugin.audio.radio/resources/station-monogram.png'
     assert item.art == {'thumb': str(expected_art), 'icon': str(expected_art)}
     assert item.music_info.genres == ['jazz', 'news']
     assert item.music_info.title == 'FM 88'
@@ -1801,7 +1801,7 @@ def test_full_raw_page_with_malformed_station_retains_next_page(kodi, monkeypatc
 
 
 def context_params(command):
-    assert command.startswith('RunPlugin(plugin://plugin.audio.kodi_donor_radio?') and command.endswith(')')
+    assert command.startswith('RunPlugin(plugin://plugin.audio.radio?') and command.endswith(')')
     return {key: value[0] for key, value in parse_qs(urlsplit(command[10:-1]).query).items()}
 
 
@@ -1812,7 +1812,7 @@ def test_station_context_actions_are_uuid_only_and_favorite_state_is_current(kod
     browser.search = lambda *args: [STATION]
     route(runtime, mode='tag', tag='jazz')
     menus = state.items[0][1].context
-    map_origin = 'plugin://plugin.audio.kodi_donor_radio?mode=tag&tag=jazz'
+    map_origin = 'plugin://plugin.audio.radio?mode=tag&tag=jazz'
     assert [context_params(command) for _, command in menus] == [
         {'mode': 'play', 'uuid': 'station-1'}, {'mode': 'favorite_add', 'uuid': 'station-1'},
         {'mode': 'map', 'uuid': 'station-1', 'origin': map_origin},
@@ -2076,7 +2076,7 @@ def test_settings_setup_action_and_guided_first_run_use_same_flow(kodi, monkeypa
     settings = ET.parse(ADDON / 'resources/settings.xml')
     setting = settings.find(".//setting[@id='run_setup']")
     assert setting is not None and setting.get('type') == 'action'
-    assert setting.findtext('data') == 'RunPlugin(plugin://plugin.audio.kodi_donor_radio/?mode=setup)'
+    assert setting.findtext('data') == 'RunPlugin(plugin://plugin.audio.radio/?mode=setup)'
     assert setting.find('control').attrib == {'type':'button','format':'action'}
     state.settings['guided_setup'] = True
     state.dialog_choices = [0, 0, 0, 1, 1]
@@ -2112,7 +2112,7 @@ def test_cancelled_automatic_setup_is_offered_once_per_Kodi_session(kodi, monkey
     route(runtime)
 
     assert offered == ['setup']
-    assert state.window_properties['kodi_donor_radio.setup_offered'] == 'true'
+    assert state.window_properties['kodi_radio.setup_offered'] == 'true'
     assert state.ended == [{'succeeded': True, 'cacheToDisc': False}] * 2
 
 
@@ -2168,7 +2168,7 @@ def test_deliberate_play_marks_favorite_timestamp_and_context_play_works_without
     store = FavoriteStore(profile)
     store.add(StationSummary.from_station(STATION))
     playback_client(runtime, monkeypatch)
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio','-1','?mode=play&uuid=station-1'])
+    runtime.run_plugin(['plugin://plugin.audio.radio','-1','?mode=play&uuid=station-1'])
     assert len(state.players) == 1 and state.players[0].playing
     assert state.players[0].file.startswith('http://127.0.0.1:12345/media/')
     assert (profile / 'playback-start.lock').is_file()
@@ -2255,7 +2255,7 @@ def test_setup_from_runplugin_without_directory_handle_saves_and_only_refreshes(
     runtime, state, profile = kodi
     setup_directory(monkeypatch, runtime)
     state.dialog_choices = [0, 0, 0, 1, 1]
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio/', '-1', '?mode=setup'])
+    runtime.run_plugin(['plugin://plugin.audio.radio/', '-1', '?mode=setup'])
     assert [p.name for p in PlaceStore(profile).list()] == ['Paris']
     assert state.builtins == ['Container.Refresh']
     assert state.contents == state.ended == state.resolved == state.items == []
@@ -2289,7 +2289,7 @@ def test_submitted_search_persists_once_and_pagination_preserves_timestamp(kodi,
     runtime, state, profile = kodi
     directory(monkeypatch, runtime)
     state.input = ' Jazz '
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=search'])
+    runtime.run_plugin(['plugin://plugin.audio.radio', '-1', '?mode=search'])
     assert not (profile / 'recent_searches.json').exists()
     route(runtime, mode='search', name=' Jazz ')
     records = RecentSearchStore(profile).list()
@@ -2328,7 +2328,7 @@ def test_resolved_real_plays_persist_history_even_without_favorite(kodi, monkeyp
     browser = directory(monkeypatch, runtime)
     playback_client(runtime, monkeypatch)
     for _ in range(2):
-        runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', handle, '?mode=play&uuid=station-1'])
+        runtime.run_plugin(['plugin://plugin.audio.radio', handle, '?mode=play&uuid=station-1'])
     records = HistoryStore(profile).list()
     assert len(records) == 1
     assert (records[0].station_uuid, records[0].play_count) == ('station-1', 2)
@@ -2547,10 +2547,10 @@ def test_directory_cache_search_survives_reload_without_profile_results_and_play
 def test_directory_cache_invalid_search_property_is_removed(kodi, monkeypatch, broken):
     runtime, state, profile = kodi
     browser = directory(monkeypatch, runtime)
-    state.window_properties['kodi_donor_radio.search_pages'] = broken
+    state.window_properties['kodi_radio.search_pages'] = broken
     route(runtime, mode='search', name='jazz')
     assert len(browser.searches) == 1
-    assert state.window_properties['kodi_donor_radio.search_pages'] != broken
+    assert state.window_properties['kodi_radio.search_pages'] != broken
 
 
 def test_directory_cache_search_evicts_oldest_and_bounds_bytes(kodi, monkeypatch):
@@ -2558,7 +2558,7 @@ def test_directory_cache_search_evicts_oldest_and_bounds_bytes(kodi, monkeypatch
     browser = directory(monkeypatch, runtime)
     browser.search_page = lambda *args: ([STATION], False)
     for index in range(66): route(runtime, mode='search', name='query-%d' % index)
-    payload = state.window_properties['kodi_donor_radio.search_pages']
+    payload = state.window_properties['kodi_radio.search_pages']
     document = json.loads(payload)
     assert len(document['pages']) == 64
     assert len(payload.encode('utf-8')) <= 512 * 1024
@@ -2580,7 +2580,7 @@ def test_directory_cache_search_expires_and_uses_stale_page_on_fetch_failure(kod
     browser.search_page = lambda *args: ([STATION], True)
 
     route(runtime, mode='search', name='jazz')
-    property_name = 'kodi_donor_radio.search_pages'
+    property_name = 'kodi_radio.search_pages'
     document = json.loads(state.window_properties[property_name])
     assert document['version'] == 2
     initial = document['pages'][0]
@@ -2607,7 +2607,7 @@ def test_directory_cache_search_unrepresentably_future_timestamp_falls_back(kodi
     browser = directory(monkeypatch, runtime)
     browser.search_page = lambda *args: ([STATION], True)
     route(runtime, mode='search', name='jazz')
-    property_name = 'kodi_donor_radio.search_pages'
+    property_name = 'kodi_radio.search_pages'
     document = json.loads(state.window_properties[property_name])
     document['pages'][0]['stored_at'] = 10 ** 400
     state.window_properties[property_name] = json.dumps(document)
@@ -2634,7 +2634,7 @@ def test_directory_cache_search_byte_limit_evicts_before_page_limit(kodi, monkey
     browser.search_page = lambda *args: ([replace(STATION, uuid='station-%d' % i,
         name='é' * 512, tags='é' * 1024) for i in range(50)], True)
     for index in range(10): route(runtime, mode='search', name='large-%d' % index)
-    raw = state.window_properties['kodi_donor_radio.search_pages']
+    raw = state.window_properties['kodi_radio.search_pages']
     assert len(raw.encode('utf-8')) <= 512 * 1024
     assert 0 < len(json.loads(raw)['pages']) < 10
     assert STATION.url not in raw and '"url"' not in raw
@@ -2676,12 +2676,12 @@ def test_directory_cache_invalid_search_rows_removed_even_if_offline(kodi, monke
     runtime, state, profile = kodi
     browser = directory(monkeypatch, runtime)
     route(runtime, mode='search', name='jazz')
-    document = json.loads(state.window_properties['kodi_donor_radio.search_pages'])
+    document = json.loads(state.window_properties['kodi_radio.search_pages'])
     document['pages'][0]['rows'][0]['url'] = STATION.url
-    state.window_properties['kodi_donor_radio.search_pages'] = json.dumps(document)
+    state.window_properties['kodi_radio.search_pages'] = json.dumps(document)
     browser.search_page = lambda *args: (_ for _ in ()).throw(OSError('offline'))
     route(runtime, mode='search', name='jazz')
-    assert 'kodi_donor_radio.search_pages' not in state.window_properties
+    assert 'kodi_radio.search_pages' not in state.window_properties
 
 
 def test_directory_cache_deeply_nested_profile_is_ignored(kodi, monkeypatch):
@@ -2698,7 +2698,7 @@ def test_directory_cache_property_errors_keep_live_search_rows(kodi, monkeypatch
     runtime, state, profile = kodi
     browser = directory(monkeypatch, runtime)
     if method == 'clearProperty':
-        state.window_properties['kodi_donor_radio.search_pages'] = '{bad'
+        state.window_properties['kodi_radio.search_pages'] = '{bad'
     def fail(*args): raise failure('window unavailable')
     monkeypatch.setattr(runtime.xbmcgui.Window, method, fail)
     route(runtime, mode='search', name='jazz')
@@ -2815,7 +2815,7 @@ def test_favorite_refresh_local_listing_finishes_before_once_per_session_schedul
     runtime = importlib.reload(runtime)
     monkeypatch.setattr(runtime, 'RadioBrowser', lambda cancel=None: browser)
     route(runtime, mode='favorites')
-    assert scheduled == ['RunPlugin(plugin://plugin.audio.kodi_donor_radio?mode=favorites_refresh)']
+    assert scheduled == ['RunPlugin(plugin://plugin.audio.radio?mode=favorites_refresh)']
     assert not state.messages and not state.notifications
     assert {p.name for p in profile.glob('*.json')} == {'favorites.json'}
 
@@ -2839,8 +2839,8 @@ def test_favorite_refresh_batches_atomic_display_update_and_missing_retained(kod
         batches.append(ids)
         return [replace(STATION, uuid=key, name='New ' + key) for key in ids if key != 's-1']
     browser.by_uuids = fetch
-    monkeypatch.setattr(runtime.xbmc, 'getInfoLabel', lambda label: 'plugin://plugin.audio.kodi_donor_radio/?mode=favorites&offset=50', raising=False)
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=favorites_refresh'])
+    monkeypatch.setattr(runtime.xbmc, 'getInfoLabel', lambda label: 'plugin://plugin.audio.radio/?mode=favorites&offset=50', raising=False)
+    runtime.run_plugin(['plugin://plugin.audio.radio', '-1', '?mode=favorites_refresh'])
     assert batches == [[r.station_uuid for r in records[:50]],
                        [r.station_uuid for r in records[50:100]], ['s-100']]
     result = store.list()
@@ -2871,12 +2871,12 @@ def test_favorite_refresh_later_batch_failure_keeps_all_bytes_and_allows_retry(k
         if len(calls) == 2: raise OSError('offline')
         return [replace(STATION, uuid=key, name='Changed') for key in ids]
     browser.by_uuids = fetch
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=favorites_refresh'])
+    runtime.run_plugin(['plugin://plugin.audio.radio', '-1', '?mode=favorites_refresh'])
     assert len(calls) == 2 and store.path.read_bytes() == before
     assert not state.messages and not state.notifications and not state.builtins and not state.ended
     route(runtime, mode='favorites')
     assert state.items[0][1].label == 'Saved'
-    assert state.builtins == ['RunPlugin(plugin://plugin.audio.kodi_donor_radio?mode=favorites_refresh)']
+    assert state.builtins == ['RunPlugin(plugin://plugin.audio.radio?mode=favorites_refresh)']
 
 
 @pytest.mark.parametrize('away', ['home', 'map', 'external', 'unavailable'])
@@ -2892,16 +2892,16 @@ def test_favorite_refresh_navigation_away_never_refreshes_visible_container(kodi
         if away == 'home': route(runtime, mode='home')
         if away == 'map':
             monkeypatch.setattr(runtime, '_ui_transition', lambda *args: None)
-            runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=map'])
+            runtime.run_plugin(['plugin://plugin.audio.radio', '-1', '?mode=map'])
         return [replace(STATION, uuid='a', name='Updated')]
     browser.by_uuids = fetch
-    path = 'plugin://other.addon/?mode=favorites' if away == 'external' else 'plugin://plugin.audio.kodi_donor_radio/?mode=favorites'
+    path = 'plugin://other.addon/?mode=favorites' if away == 'external' else 'plugin://plugin.audio.radio/?mode=favorites'
     def folder(label):
         if away == 'unavailable': raise RuntimeError('window unavailable')
         return path
     monkeypatch.setattr(runtime.xbmc, 'getInfoLabel', folder, raising=False)
     state.builtins.clear()
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=favorites_refresh'])
+    runtime.run_plugin(['plugin://plugin.audio.radio', '-1', '?mode=favorites_refresh'])
     assert store.list()[0].name == 'Updated'
     assert not state.builtins
 
@@ -2919,10 +2919,10 @@ def test_favorite_refresh_storage_failure_is_quiet_and_retryable(kodi, monkeypat
     def fail(*args): raise error('unavailable')
     monkeypatch.setattr(FavoriteStore, 'refresh', fail, raising=False)
     state.messages.clear(); state.builtins.clear()
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=favorites_refresh'])
+    runtime.run_plugin(['plugin://plugin.audio.radio', '-1', '?mode=favorites_refresh'])
     assert store.list()[0].name == 'Saved' and not state.messages and not state.notifications
     route(runtime, mode='favorites')
-    assert state.builtins == ['RunPlugin(plugin://plugin.audio.kodi_donor_radio?mode=favorites_refresh)']
+    assert state.builtins == ['RunPlugin(plugin://plugin.audio.radio?mode=favorites_refresh)']
 
 
 @pytest.mark.parametrize('method', ['__init__', 'getProperty', 'setProperty'])
@@ -2954,7 +2954,7 @@ def test_favorite_refresh_preserves_edits_made_during_directory_lookup(kodi, mon
         return [replace(STATION, uuid=key, name='New ' + key) for key in ids]
     browser.by_uuids = fetch
     monkeypatch.setattr(runtime.xbmc, 'getInfoLabel', lambda _: '', raising=False)
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=favorites_refresh'])
+    runtime.run_plugin(['plugin://plugin.audio.radio', '-1', '?mode=favorites_refresh'])
     result = store.list()
     assert [row.station_uuid for row in result] == ['c', 'a', 'd']
     assert result[0].name == 'New c' and result[1].name == 'New a'
@@ -2972,7 +2972,7 @@ def test_favorite_refresh_schedule_error_does_not_revoke_listing_and_can_retry(k
     assert state.items[0][1].label == 'Saved' and state.ended[-1]['succeeded']
     monkeypatch.setattr(runtime.xbmc, 'executebuiltin', state.builtins.append)
     route(runtime, mode='favorites')
-    assert state.builtins == ['RunPlugin(plugin://plugin.audio.kodi_donor_radio?mode=favorites_refresh)']
+    assert state.builtins == ['RunPlugin(plugin://plugin.audio.radio?mode=favorites_refresh)']
     assert not state.messages and not state.notifications
 
 
@@ -2990,12 +2990,12 @@ def test_favorite_refresh_shutdown_before_commit_keeps_local_records_and_retries
         return [replace(STATION, uuid='a', name='Updated')]
     browser.by_uuids = fetch
     state.builtins.clear()
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=favorites_refresh'])
+    runtime.run_plugin(['plugin://plugin.audio.radio', '-1', '?mode=favorites_refresh'])
     assert store.path.read_bytes() == before
     assert not state.builtins and not state.messages and not state.notifications
     state.abort = False
     route(runtime, mode='favorites')
-    assert state.builtins == ['RunPlugin(plugin://plugin.audio.kodi_donor_radio?mode=favorites_refresh)']
+    assert state.builtins == ['RunPlugin(plugin://plugin.audio.radio?mode=favorites_refresh)']
 
 
 def test_chained_ad_that_never_starts_times_out(kodi, monkeypatch):
@@ -3004,7 +3004,7 @@ def test_chained_ad_that_never_starts_times_out(kodi, monkeypatch):
     finished=[]
     def finish(token, reason):
         finished.append((token, reason))
-        return base+'b'*48+'.mp3' if token=='a'*48 else 'plugin://plugin.audio.kodi_donor_radio/?ads=0'
+        return base+'b'*48+'.mp3' if token=='a'*48 else 'plugin://plugin.audio.radio/?ads=0'
     network=SimpleNamespace(
         token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
         finish=finish, observe=lambda *args: None, forget_first=lambda: None, selection_for=lambda token: None)
@@ -3026,12 +3026,12 @@ def test_first_ad_open_failure_falls_through(kodi):
     network=SimpleNamespace(
         token_for=lambda url: None, observe=lambda *args: None,
         unstarted_first=lambda: 'a'*48, forget_first=lambda: None, selection_for=lambda token: None,
-        finish=lambda token, reason: finished.append((token, reason)) or 'plugin://plugin.audio.kodi_donor_radio/?ads=0')
+        finish=lambda token, reason: finished.append((token, reason)) or 'plugin://plugin.audio.radio/?ads=0')
     player=runtime.RelayPlayer(SimpleNamespace(stop=stopped.append, selection_count=lambda: 0),32123,network_ads=network)
     played=[]; player.play=lambda url, item=None: played.append(url)
     player.playing=False; player.onPlayBackError()
     assert finished==[('a'*48,'error')]
-    player.sample_ads(); assert played==['plugin://plugin.audio.kodi_donor_radio/?ads=0']
+    player.sample_ads(); assert played==['plugin://plugin.audio.radio/?ads=0']
 
 
 def test_other_item_start_forgets_pending_first_ad(kodi):
@@ -3095,7 +3095,7 @@ def test_unchanged_selection_lets_the_break_continue(kodi):
     base='http://127.0.0.1:32123/network-ads/'
     network=SimpleNamespace(
         token_for=lambda url: url[len(base):len(base)+48] if url.startswith(base) else None,
-        finish=lambda token, reason: base+'b'*48+'.mp3' if token=='a'*48 else 'plugin://plugin.audio.kodi_donor_radio/?ads=0',
+        finish=lambda token, reason: base+'b'*48+'.mp3' if token=='a'*48 else 'plugin://plugin.audio.radio/?ads=0',
         observe=lambda *args: None, forget_first=lambda: None, selection_for=lambda token: None)
     count=[3]
     manager=SimpleNamespace(stop=lambda _: None, selection_count=lambda: count[0])
@@ -3124,7 +3124,7 @@ def test_invalid_network_tag_disables_preroll_visibly(kodi, monkeypatch):
 
 _BREAK_BASE = 'http://127.0.0.1:32123/network-ads/'
 _A, _B, _C = 'a'*48, 'b'*48, 'c'*48
-_BREAK_FOLLOW = 'plugin://plugin.audio.kodi_donor_radio/?mode=play&uuid=x&ads=0'
+_BREAK_FOLLOW = 'plugin://plugin.audio.radio/?mode=play&uuid=x&ads=0'
 _BREAK_CHAIN = {_A: _BREAK_BASE+_B+'.mp3', _B: _BREAK_BASE+_C+'.mp3', _C: _BREAK_FOLLOW}
 
 def _break_net(finished, first=None):
@@ -3283,11 +3283,11 @@ def test_typed_search_navigates_to_a_url_that_carries_the_term(kodi, monkeypatch
     # Kodi drops Container.Update while it loads a folder, so the Search row runs as a script.
     assert [folder for url, _, folder in state.items if url.endswith('?mode=search')] == [False]
     state.items.clear(); state.ended.clear()
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=search'])
+    runtime.run_plugin(['plugin://plugin.audio.radio', '-1', '?mode=search'])
     # A refresh of the keyboard URL would prompt again, so results live at a URL with the term.
     assert browser.searches == [] and state.items == [] and state.ended == []
     assert state.builtins == [
-        'Container.Update(plugin://plugin.audio.kodi_donor_radio?mode=search&name=smooth+jazz%29)']
+        'Container.Update(plugin://plugin.audio.radio?mode=search&name=smooth+jazz%29)']
     assert not (profile / 'recent_searches.json').exists()
     route(runtime, mode='search', name='smooth jazz)')
     assert len(browser.searches) == 1 and state.messages.count('localized-30001') == 1
@@ -3411,7 +3411,7 @@ def test_invalid_continuation_is_rejected_before_any_preroll(kodi, monkeypatch):
 def test_trailing_stop_of_replaced_station_keeps_first_ad_fallback(kodi):
     runtime, state, _ = kodi
     svc, client, clock, events = nt.service(nt.inline('a', '1'), nt.inline('b', '2'))
-    follow = 'plugin://plugin.audio.kodi_donor_radio/?mode=play&uuid=x&ads=0'
+    follow = 'plugin://plugin.audio.radio/?mode=play&uuid=x&ads=0'
     svc.base_url = 'http://127.0.0.1:32123'
     manager = SimpleNamespace(stop=lambda _: None, selection_count=lambda: 0)
     player = runtime.RelayPlayer(manager, 32123, network_ads=svc)
@@ -3459,7 +3459,7 @@ def test_F16_control_without_trailing_stop_falls_through(kodi):
     runtime, state, _ = kodi
     svc, client, clock, events = nt.service(nt.inline('a', '1'), nt.inline('b', '2'))
     svc.base_url = 'http://127.0.0.1:32123'
-    first, second = svc.prepare(nt.STATION, threading.Event(), 'plugin://plugin.audio.kodi_donor_radio/?ads=0')
+    first, second = svc.prepare(nt.STATION, threading.Event(), 'plugin://plugin.audio.radio/?ads=0')
     player = runtime.RelayPlayer(SimpleNamespace(stop=lambda _: None, selection_count=lambda: 0), 32123, network_ads=svc)
     svc.media(first['token'])
     player.onPlayBackError()
@@ -3494,7 +3494,7 @@ def _first_ad_player(runtime, predecessor):
                                  32123, network_ads=svc)
     player.file = predecessor; player.playing = True; player.onAVStarted()
     first, second = svc.prepare(nt.STATION, threading.Event(),
-                                'plugin://plugin.audio.kodi_donor_radio/?mode=play&uuid=x&ads=0')
+                                'plugin://plugin.audio.radio/?mode=play&uuid=x&ads=0')
     svc.media(first['token'])  # Kodi asked for the first ad's bytes.
     player.file = ''; player.playing = False
     return svc, player, second
@@ -3538,7 +3538,7 @@ def test_other_item_replacing_an_opening_first_ad_clears_its_fallback(kodi):
     assert played == []
 
 
-_ROW = 'plugin://plugin.audio.kodi_donor_radio/?mode=play&uuid='
+_ROW = 'plugin://plugin.audio.radio/?mode=play&uuid='
 
 
 def _queue_player(runtime, state, rows, *ads):
@@ -3620,7 +3620,7 @@ def test_an_ad_keeps_a_listeners_mixed_queue(kodi):
 def test_a_queue_of_rows_without_the_root_slash_is_still_this_addons(kodi):
     runtime, state, _ = kodi
     svc, player, [ad] = _queue_player(runtime, state, [
-        'plugin://plugin.audio.kodi_donor_radio?mode=play&uuid=s1', _ROW + 's2'])
+        'plugin://plugin.audio.radio?mode=play&uuid=s1', _ROW + 's2'])
     player.file = ad['url']; player.playing = True; player.onAVStarted()
     svc.close()
     assert state.playlist == []

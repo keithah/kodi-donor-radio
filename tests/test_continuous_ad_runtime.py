@@ -26,7 +26,7 @@ def play(kodi, monkeypatch, enabled=True, ready=True, audio=AUDIO, handle=7):
             'enabled': enabled if addon == 'inputstream.ffmpegdirect' else True,
             'version': '22.2.10'}}})
     monkeypatch.setattr(runtime.xbmc, 'executeJSONRPC', rpc, raising=False)
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', str(handle),
+    runtime.run_plugin(['plugin://plugin.audio.radio', str(handle),
                         '?mode=play_fixture&id=fixture-30045'])
     return state, stopped
 

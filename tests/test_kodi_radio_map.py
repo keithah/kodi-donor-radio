@@ -114,12 +114,12 @@ def station(uuid, name, latitude, longitude, city='Town', country='Canada', coun
 
 
 def make_window(module, **kwargs):
-    defaults = dict(origin_route='plugin://plugin.audio.kodi_donor_radio?mode=home',
+    defaults = dict(origin_route='plugin://plugin.audio.radio?mode=home',
                     selected_uuid='', stations=[station('one', 'One', 0, 0),
                                                 station('two', 'Two', 0, 0.1),
                                                 station('three', 'Three', 0.1, 0)],
                     view=MapView(1, -1, -1, 1, 1000, 650), preview_enabled=False,
-                    addon_path='/addon', plugin_base='plugin://plugin.audio.kodi_donor_radio')
+                    addon_path='/addon', plugin_base='plugin://plugin.audio.radio')
     defaults.update(kwargs)
     native = ('map.xml', '/addon', 'Default', '1080i', False)
     return module.RadioMapWindow(*native, **defaults)
@@ -222,8 +222,8 @@ def test_map_status_uses_singular_and_plural_station_labels(monkeypatch, station
     assert window.controls[3002].label == expected
 
 
-@pytest.mark.parametrize('base', ['plugin://plugin.audio.kodi_donor_radio',
-                                  'plugin://plugin.audio.kodi_donor_radio/'])
+@pytest.mark.parametrize('base', ['plugin://plugin.audio.radio',
+                                  'plugin://plugin.audio.radio/'])
 def test_validates_and_canonicalizes_both_kodi_plugin_root_forms(monkeypatch, base):
     module = load_window(monkeypatch)
     route = base + '?mode=home'
@@ -371,7 +371,7 @@ def test_rail_previews_native_focused_row_and_only_exits_after_edge_is_reached(m
 def test_station_rail_skin_has_visible_focus_and_metadata_fallback():
     from pathlib import Path
     import xml.etree.ElementTree as ET
-    root = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/skins/Default/1080i/map.xml'
+    root = Path(__file__).parents[1] / 'plugin.audio.radio/resources/skins/Default/1080i/map.xml'
     tree = ET.parse(root)
     rail = tree.find(".//control[@id='2000']")
     assert rail is not None
@@ -384,7 +384,7 @@ def test_station_rail_skin_has_visible_focus_and_metadata_fallback():
 def test_map_pins_and_actions_have_visible_distinct_focus_styles():
     from pathlib import Path
     import xml.etree.ElementTree as ET
-    root = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/skins/Default/1080i/map.xml'
+    root = Path(__file__).parents[1] / 'plugin.audio.radio/resources/skins/Default/1080i/map.xml'
     controls = {int(node.get('id')): node for node in ET.parse(root).findall(".//control[@type='button']")}
     pins = [controls[index] for index in range(1000, 1060)]
     for pin in pins:
@@ -405,7 +405,7 @@ def test_map_pins_and_actions_have_visible_distinct_focus_styles():
 def test_map_schematic_has_geographic_grid_and_region_labels():
     from pathlib import Path
     import xml.etree.ElementTree as ET
-    root = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/skins/Default/1080i/map.xml'
+    root = Path(__file__).parents[1] / 'plugin.audio.radio/resources/skins/Default/1080i/map.xml'
     xml = ET.parse(root)
     images = {int(node.get('id')): node for node in xml.findall(".//control[@type='image']")
               if node.get('id') is not None}
@@ -429,7 +429,7 @@ def test_map_schematic_has_geographic_grid_and_region_labels():
 def test_map_schematic_has_visible_panel_and_grid_contrast():
     import xml.etree.ElementTree as ET
     from pathlib import Path
-    root = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/skins/Default/1080i/map.xml'
+    root = Path(__file__).parents[1] / 'plugin.audio.radio/resources/skins/Default/1080i/map.xml'
     xml = ET.parse(root)
     panel = xml.find(".//control[@id='12']/colordiffuse").text
     grid = xml.find(".//control[@id='20']/colordiffuse").text
@@ -440,7 +440,7 @@ def test_map_schematic_has_visible_panel_and_grid_contrast():
 def test_map_texture_paths_resolve_from_window_directory():
     from pathlib import Path
     import xml.etree.ElementTree as ET
-    root = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/skins/Default/1080i'
+    root = Path(__file__).parents[1] / 'plugin.audio.radio/resources/skins/Default/1080i'
     xml = ET.parse(root / 'map.xml')
     textures = {node.text for node in xml.iter()
                 if node.tag in ('texture', 'texturefocus', 'texturenofocus') and node.text
@@ -564,7 +564,7 @@ def test_station_rail_play_uses_uuid_route_and_never_reports_click(monkeypatch):
     window.onClick(window._pin_control(window.selected_city_id))
     window.controls[2000].selectItem(1)
     window.onClick(2000)
-    assert calls == ['RunPlugin(plugin://plugin.audio.kodi_donor_radio?mode=play&uuid=three)']
+    assert calls == ['RunPlugin(plugin://plugin.audio.radio?mode=play&uuid=three)']
 
 
 def test_station_rail_keeps_dpad_navigation_inside_rows_until_edge(monkeypatch):
@@ -592,29 +592,29 @@ def test_window_rejects_invalid_selected_uuid(monkeypatch):
 
 def test_window_discards_untrusted_optional_origin_route(monkeypatch):
     module = load_window(monkeypatch)
-    window = make_window(module, origin_route='plugin://plugin.audio.kodi_donor_radio?url=https://stream.invalid')
-    assert window.origin_route == 'plugin://plugin.audio.kodi_donor_radio?mode=home'
+    window = make_window(module, origin_route='plugin://plugin.audio.radio?url=https://stream.invalid')
+    assert window.origin_route == 'plugin://plugin.audio.radio?mode=home'
 
 
 @pytest.mark.parametrize('name', ['https://radio.example/live', 'a' * 300, '東京' * 80])
 def test_unusable_optional_search_origin_falls_back_to_home(monkeypatch, name):
     from urllib.parse import urlencode
     module = load_window(monkeypatch)
-    window = make_window(module, origin_route='plugin://plugin.audio.kodi_donor_radio?' +
+    window = make_window(module, origin_route='plugin://plugin.audio.radio?' +
                          urlencode({'mode': 'search', 'name': name}))
     window.onInit()
-    assert window.origin_route == 'plugin://plugin.audio.kodi_donor_radio?mode=home'
+    assert window.origin_route == 'plugin://plugin.audio.radio?mode=home'
     assert window.getFocusId() == 1000
 
 
-@pytest.mark.parametrize('base', ['https://plugin.audio.kodi_donor_radio',
-    'plugin://evil.example', 'plugin://plugin.audio.kodi_donor_radio/path',
-    'plugin://plugin.audio.kodi_donor_radio?mode=home',
-    'plugin://user@plugin.audio.kodi_donor_radio'])
+@pytest.mark.parametrize('base', ['https://plugin.audio.radio',
+    'plugin://evil.example', 'plugin://plugin.audio.radio/path',
+    'plugin://plugin.audio.radio?mode=home',
+    'plugin://user@plugin.audio.radio'])
 def test_optional_origin_fallback_never_accepts_unsafe_plugin_root(monkeypatch, base):
     module = load_window(monkeypatch)
     with pytest.raises(ValueError):
-        make_window(module, origin_route='plugin://plugin.audio.kodi_donor_radio?mode=search&name=' + 'a' * 300,
+        make_window(module, origin_route='plugin://plugin.audio.radio?mode=search&name=' + 'a' * 300,
                     plugin_base=base)
 
 
@@ -1115,7 +1115,7 @@ def test_window_installs_local_texture_for_exact_view(monkeypatch, tmp_path, vie
 def test_texture_skin_and_pin_centers_share_2_to_1_viewport(monkeypatch):
     import xml.etree.ElementTree as ET
     xml = ET.parse(Path(__file__).parents[1] /
-                   'plugin.audio.kodi_donor_radio/resources/skins/Default/1080i/map.xml')
+                   'plugin.audio.radio/resources/skins/Default/1080i/map.xml')
     controls = xml.find('controls')
     image = controls.find("control[@id='19']")
     assert image is not None and image.get('type') == 'image'
@@ -1135,7 +1135,7 @@ def test_texture_skin_and_pin_centers_share_2_to_1_viewport(monkeypatch):
 @pytest.mark.parametrize('failure', ['geometry', 'render', 'oversize', 'directory', 'write', 'replace', 'install'])
 def test_texture_failure_preserves_rail_navigation_and_play(monkeypatch, tmp_path, failure):
     module = load_window(monkeypatch)
-    geometry = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/map/natural_earth_110m_land.json'
+    geometry = Path(__file__).parents[1] / 'plugin.audio.radio/resources/map/natural_earth_110m_land.json'
     profile = tmp_path / 'profile'
     def fail(*args, **kwargs): raise OSError('simulated image failure')
     if failure == 'geometry': geometry = tmp_path / 'absent.json'
@@ -1169,7 +1169,7 @@ def test_textures_are_atomic_and_pruned_without_deleting_other_profile_files(mon
         (cache / ('map-%032x.png' % index)).write_bytes(b'old')
     unrelated = cache / 'map-user-photo.png'
     unrelated.write_bytes(b'keep')
-    geometry = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/map/natural_earth_110m_land.json'
+    geometry = Path(__file__).parents[1] / 'plugin.audio.radio/resources/map/natural_earth_110m_land.json'
     replacements = []
     renders = []
     render_land_png = module.render_land_png
@@ -1208,7 +1208,7 @@ def test_textures_are_atomic_and_pruned_without_deleting_other_profile_files(mon
 @pytest.mark.parametrize('corruption', ['framing', 'idat'])
 def test_corrupt_cached_texture_is_rendered_again(monkeypatch, tmp_path, corruption):
     module = load_window(monkeypatch)
-    geometry = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/map/natural_earth_110m_land.json'
+    geometry = Path(__file__).parents[1] / 'plugin.audio.radio/resources/map/natural_earth_110m_land.json'
     renders = []
     render_land_png = module.render_land_png
     def observe_render(*args):

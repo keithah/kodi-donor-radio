@@ -977,7 +977,7 @@ def test_continuous_fixture_create_uses_extended_control_timeout(kodi, monkeypat
 
     monkeypatch.setattr(runtime, 'ControlClient', Client)
     monkeypatch.setattr(runtime.RadioBrowser, 'click', lambda *args: None)
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '7',
+    runtime.run_plugin(['plugin://plugin.audio.radio', '7',
                         '?' + urlencode({'mode': 'play_fixture', 'id': 'fixture-30218'})])
     assert timeouts[-1] == runtime.AD_CREATE_TIMEOUT
     assert state.resolved[0][0]

@@ -16,7 +16,7 @@ import zlib
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-ADDON = 'plugin.audio.kodi_donor_radio'
+ADDON = 'plugin.audio.radio'
 
 
 def land_geometry(geometry, polygons):
@@ -306,7 +306,7 @@ def test_packaged_gui_settings_and_map_have_localized_resources(package):
             assert setting is not None
             assert setting.findtext('default') == default
         assert settings.findtext(".//setting[@id='run_setup']/data") == (
-            'RunPlugin(plugin://plugin.audio.kodi_donor_radio/?mode=setup)')
+            'RunPlugin(plugin://plugin.audio.radio/?mode=setup)')
         for node in settings.iter():
             for attribute in ('label', 'help'):
                 reference = node.get(attribute, '')

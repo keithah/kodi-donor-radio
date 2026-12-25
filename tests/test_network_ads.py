@@ -90,7 +90,7 @@ def test_request_passes_guide_parameters_and_listener_headers():
         'content_language': 'en', 'content_country': 'US', 'content_categories': '357',
         'blocked_categories': 'IAB9-32,IAB23', 'publisher_name': 'Jazz FM',
         'publisher_domain': 'radio.example', 'maxAds': '2', 'duration': '60000',
-        'bundle_id': 'plugin.audio.kodi_donor_radio', 'store_url': 'https://store.example/app',
+        'bundle_id': 'plugin.audio.radio', 'store_url': 'https://store.example/app',
         'maid': 'm-1', 'gdpr': '1', 'consent': 'abc', 'schain': '1.0,1!a.com,1,1'}
     assert 'IAB9-32%2CIAB23' in url  # Values are URL encoded.
     assert headers['X-Device-IP'] == '8.8.8.8'
@@ -200,7 +200,7 @@ def play(svc, clock, token, until, step=.25):
 
 def test_prepare_never_fires_tracking_and_chains_pod_then_station():
     svc, client, clock, events = service(inline('a', '1'), inline('b', '2'))
-    items = svc.prepare(STATION, threading.Event(), 'plugin://plugin.audio.kodi_donor_radio/?mode=play')
+    items = svc.prepare(STATION, threading.Event(), 'plugin://plugin.audio.radio/?mode=play')
     assert len(items) == 2 and svc.media(items[0]['token']) == MP3
     assert svc.token_for(items[0]['url']) == items[0]['token']
     assert beacons(svc, client) == []
@@ -287,7 +287,7 @@ def test_relay_prepares_through_control_and_serves_ranges():
     with relay(svc) as (server, descriptor):
         control = ControlClient(descriptor)
         [item] = control.prepare_network_ads(
-            STATION, 'plugin://plugin.audio.kodi_donor_radio/?mode=play&uuid=x&ads=0')
+            STATION, 'plugin://plugin.audio.radio/?mode=play&uuid=x&ads=0')
         assert svc.selection_for(item['token']) == server.manager.selection_count() == 1
         path = urlsplit(item['url']).path
         status, headers, body = get(descriptor.port, path)
@@ -343,7 +343,7 @@ def test_concurrent_prepares_are_bounded():
 
 def test_playback_error_moves_on_but_user_stop_does_not():
     svc, client, clock, events = service(inline('a', '1'), inline('b', '2'))
-    follow = 'plugin://plugin.audio.kodi_donor_radio/?mode=play'
+    follow = 'plugin://plugin.audio.radio/?mode=play'
     first, second = svc.prepare(STATION, threading.Event(), follow)
     assert svc.finish(first['token'], 'error') == second['url']
     assert 'https://t.example/err?c=405&a=a' in beacons(svc, client)
@@ -354,7 +354,7 @@ def test_playback_error_moves_on_but_user_stop_does_not():
 def test_new_prepare_never_evicts_the_pod_on_air():
     svc, client, clock, events = service(*(inline(str(n), str(n + 1)) for n in range(5)))
     svc.config = config(max_ads=5)
-    follow = 'plugin://plugin.audio.kodi_donor_radio/?mode=play'
+    follow = 'plugin://plugin.audio.radio/?mode=play'
     pod = svc.prepare(STATION, threading.Event(), follow)
     play(svc, clock, pod[0]['token'], 1)
     clock.now += 300  # Past the frequency cap, so the second break is really prepared.
@@ -406,7 +406,7 @@ def test_complete_allows_a_slightly_long_creative():
 
 def test_unstarted_first_creative_is_claimed_once_and_only_soon():
     svc, client, clock, events = service(inline('a', '1'), inline('b', '2'))
-    follow = 'plugin://plugin.audio.kodi_donor_radio/?mode=play'
+    follow = 'plugin://plugin.audio.radio/?mode=play'
     first, second = svc.prepare(STATION, threading.Event(), follow)
     assert svc.unstarted_first() is None  # Never handed to Kodi.
     svc.media(first['token'])
@@ -464,7 +464,7 @@ def test_wrapper_tracking_survives_inline_scoping():
 
 def test_paused_ad_on_air_outlives_the_age_limit():
     svc, client, clock, events = service(inline('a', '1'), inline('b', '2'))
-    follow = 'plugin://plugin.audio.kodi_donor_radio/?mode=play'
+    follow = 'plugin://plugin.audio.radio/?mode=play'
     pod = svc.prepare(STATION, threading.Event(), follow)
     play(svc, clock, pod[0]['token'], 1)
     clock.now += 20 * 60  # Paused longer than the retention window.
@@ -571,7 +571,7 @@ def test_every_deliberate_create_counts_as_a_selection():
 def test_newer_selection_stops_serving_unstarted_creatives():
     svc, client, clock, events = service(inline('a', '1'), inline('b', '2'))
     with relay(svc) as (server, descriptor):
-        follow = 'plugin://plugin.audio.kodi_donor_radio/?mode=play&uuid=x&ads=0'
+        follow = 'plugin://plugin.audio.radio/?mode=play&uuid=x&ads=0'
         first, second = ControlClient(descriptor).prepare_network_ads(STATION, follow)
         assert svc.media(first['token']) == MP3
         play(svc, clock, first['token'], 1)  # The first creative is on air.
@@ -587,7 +587,7 @@ def test_station_continuation_carries_and_checks_its_selection():
     svc, client, clock, events = service(inline('a', '1'))
     with relay(svc) as (server, descriptor):
         control = ControlClient(descriptor)
-        follow = 'plugin://plugin.audio.kodi_donor_radio/?mode=play&uuid=x&ads=0'
+        follow = 'plugin://plugin.audio.radio/?mode=play&uuid=x&ads=0'
         control.prepare_network_ads(STATION, follow)
         [item] = svc._items.values()
         assert item.next_url.startswith(follow + '&continuation=')
@@ -628,7 +628,7 @@ def test_reserved_selection_stops_an_older_break_before_the_preroll_request():
     svc, client, clock, events = service(inline('a', '1'), inline('b', '2'))
     with relay(svc) as (server, descriptor):
         control = ControlClient(descriptor)
-        follow = 'plugin://plugin.audio.kodi_donor_radio/?mode=play&uuid=x&ads=0'
+        follow = 'plugin://plugin.audio.radio/?mode=play&uuid=x&ads=0'
         first, second = control.prepare_network_ads(STATION, follow)  # Break A: selection 1.
         play(svc, clock, first['token'], 1)
         reserved = control.reserve_selection()  # The listener picks B; lookup not done yet.
@@ -678,7 +678,7 @@ def test_no_fill_fallback_cannot_overtake_a_newer_reservation():
     manager.close()
 
 
-_FOLLOW_ADS0 = 'plugin://plugin.audio.kodi_donor_radio/?mode=play&uuid=x&ads=0'
+_FOLLOW_ADS0 = 'plugin://plugin.audio.radio/?mode=play&uuid=x&ads=0'
 
 
 def _short_post(descriptor, path, body, declared):
@@ -828,7 +828,7 @@ def test_relay_keeps_the_break_station_until_its_continuation_is_used():
     with relay(svc) as (server, descriptor):
         control = ControlClient(descriptor)
         [item] = control.prepare_network_ads(
-            STATION, 'plugin://plugin.audio.kodi_donor_radio/?mode=play&uuid=x&ads=0')
+            STATION, 'plugin://plugin.audio.radio/?mode=play&uuid=x&ads=0')
         token = next(reversed(server.manager._continuations))
         kept = control.continuation_station(token)
         assert kept == {key: getattr(STATION, key) for key in ('uuid', 'name', 'url', 'codec', 'hls')}
@@ -1059,7 +1059,7 @@ def test_partner_placeholders_are_filled_or_dropped_never_sent_literally():
     assert '{' not in url and '%7B' not in url
     assert query == {
         'zoneId': 'z1', 'position': 'pre', 'content_genre': 'Jazz', 'content_language': 'en',
-        'app_name': 'Kodi', 'bundle_id': 'plugin.audio.kodi_donor_radio', 'maxAds': '2',
+        'app_name': 'Kodi', 'bundle_id': 'plugin.audio.radio', 'maxAds': '2',
         'ip': '8.8.8.8', 'user_agent': 'Kodi/21.3', 'content_country': 'US',
         'publisher_name': 'Jazz FM'}
     assert headers['X-Device-IP'] == '8.8.8.8'
@@ -1115,7 +1115,7 @@ def test_macro_like_station_text_is_not_rewritten():
 def test_shipped_default_tag_builds_a_request_without_placeholders():
     import xml.etree.ElementTree as ET
     from pathlib import Path
-    settings = Path(__file__).parents[1] / 'plugin.audio.kodi_donor_radio/resources/settings.xml'
+    settings = Path(__file__).parents[1] / 'plugin.audio.radio/resources/settings.xml'
     [default] = [item.findtext('default') for item in ET.parse(str(settings)).iter('setting')
                  if item.get('id') == 'network_vast_url']
     url = build_request(config(tag_url=validate_tag_url(default)), STATION)[0]

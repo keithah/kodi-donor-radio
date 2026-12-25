@@ -151,7 +151,7 @@ def play_fixture(kodi, monkeypatch, adaptive_url, addon_result, handle=7, prefli
         return json.dumps(addon_result)
     monkeypatch.setattr(runtime.xbmc, 'executeJSONRPC', rpc, raising=False)
     monkeypatch.setattr(runtime, '_adaptive_ready', lambda *args: preflight, raising=False)
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', str(handle),
+    runtime.run_plugin(['plugin://plugin.audio.radio', str(handle),
                         '?' + urlencode({'mode': 'play_fixture', 'id': 'fixture-30023'})])
     return native, stopped, requests
 

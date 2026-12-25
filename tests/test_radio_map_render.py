@@ -11,7 +11,7 @@ from radio_map import MapView, project
 
 
 SOURCE = 'Natural Earth 1:110m land v4.1.0'
-LAND_PATH = (Path(__file__).resolve().parents[1] / 'plugin.audio.kodi_donor_radio' /
+LAND_PATH = (Path(__file__).resolve().parents[1] / 'plugin.audio.radio' /
              'resources/map/natural_earth_110m_land.json')
 
 

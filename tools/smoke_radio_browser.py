@@ -14,7 +14,7 @@ import threading
 from urllib.parse import urlsplit
 from uuid import UUID
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugin.audio.kodi_donor_radio' / 'resources' / 'lib'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugin.audio.radio' / 'resources' / 'lib'))
 
 from hls import UnsupportedPlaylist, parse_playlist
 from http_client import HttpClient, HttpError, USER_AGENT, read_bounded

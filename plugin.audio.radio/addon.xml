@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.audio.kodi_donor_radio" name="Kodi Donor Radio" version="0.1.0" provider-name="Kodi Donor Radio contributors">
+<addon id="plugin.audio.radio" name="Kodi Radio" version="0.1.0" provider-name="Kodi Radio contributors">
   <requires>
     <!-- Kodi 21.3 Omega supplies xbmc.python 3.0.1; macOS runtime validation is recorded in docs/testing.md. -->
     <import addon="xbmc.python" version="3.0.1"/>

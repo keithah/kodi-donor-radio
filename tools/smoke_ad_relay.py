@@ -13,7 +13,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / 'plugin.audio.kodi_donor_radio/resources/lib'))
+sys.path.insert(0, str(ROOT / 'plugin.audio.radio/resources/lib'))
 
 from ad_models import AdConfig
 from http_client import HttpClient

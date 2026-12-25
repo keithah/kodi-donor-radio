@@ -43,7 +43,7 @@ def owned_open_request(nonce, mode):
     mode,core=player_contract(mode)
     if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):raise ValueError('invalid_launch_nonce')
     return {'jsonrpc':'2.0','id':1,'method':'Player.Open','params':{
-        'item':{'file':'plugin://plugin.audio.kodi_donor_radio/?owned_resolve='+nonce+'&player_mode='+mode},
+        'item':{'file':'plugin://plugin.audio.radio/?owned_resolve='+nonce+'&player_mode='+mode},
         'options':{'playername':core,'resume':False}}}
 
 

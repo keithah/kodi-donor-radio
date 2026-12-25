@@ -10,7 +10,7 @@ python3 tools/fixture_server.py --assets tests/generated-audio --port 8765
 The generator finds `ffmpeg` on `PATH`. If it is installed elsewhere, pass its
 location with `--ffmpeg /path/to/ffmpeg`.
 
-FFmpeg is a developer tool only. Generated assets live in the ignored `tests/generated-audio/` directory, outside `plugin.audio.kodi_donor_radio/` and the addon ZIP. Source code and synthetic tone generation are GPL-2.0-or-later; no third-party audio is used.
+FFmpeg is a developer tool only. Generated assets live in the ignored `tests/generated-audio/` directory, outside `plugin.audio.radio/` and the addon ZIP. Source code and synthetic tone generation are GPL-2.0-or-later; no third-party audio is used.
 
 The fixture server exposes:
 

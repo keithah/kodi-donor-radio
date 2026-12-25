@@ -9,7 +9,7 @@ import sys
 import threading
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'plugin.audio.kodi_donor_radio/resources/lib'))
+sys.path.insert(0, str(ROOT / 'plugin.audio.radio/resources/lib'))
 
 from fixture_server import make_server
 from http_client import HttpClient

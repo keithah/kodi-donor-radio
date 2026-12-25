@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
-ADDON_ID = 'plugin.audio.kodi_donor_radio'
+ADDON_ID = 'plugin.audio.radio'
 VERSION = '0.1.0'
 # Explicit manifest: adding a distributable source requires a deliberate edit.
 FILES = frozenset({

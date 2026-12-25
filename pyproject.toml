@@ -1,5 +1,5 @@
 [project]
-name = "kodi-donor-radio"
+name = "kodi-radio"
 version = "0.1.0"
 description = "Observable radio playback addon for Kodi"
 requires-python = ">=3.8"

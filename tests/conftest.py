@@ -10,9 +10,9 @@ from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugin.audio.kodi_donor_radio" / "resources" / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugin.audio.radio" / "resources" / "lib"))
 
-ADDON = Path(__file__).resolve().parents[1] / 'plugin.audio.kodi_donor_radio'
+ADDON = Path(__file__).resolve().parents[1] / 'plugin.audio.radio'
 
 
 @pytest.fixture
@@ -151,7 +151,7 @@ def kodi(monkeypatch, tmp_path):
         def __getitem__(self, index): return Item(path=self._rows()[index])
         def clear(self): self._rows().clear()
     class Addon:
-        def getAddonInfo(self, key): return {'profile': str(tmp_path), 'name': 'Kodi Donor Radio', 'path': str(ADDON)}[key]
+        def getAddonInfo(self, key): return {'profile': str(tmp_path), 'name': 'Kodi Radio', 'path': str(ADDON)}[key]
         def getLocalizedString(self, key): return 'localized-%d' % key
         def getSettingBool(self, key): return state.settings.get(key, False)
         def getSetting(self, key): return state.settings.get(key, '')

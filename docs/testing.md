@@ -1,5 +1,17 @@
 # Validation record
 
+Entries dated before the rename on 2026-12-25 use the add-on's earlier id
+`plugin.audio.kodi_donor_radio`, name Kodi Donor Radio and directory of that name;
+it is now `plugin.audio.radio`, Kodi Radio.
+
+## Rename to Kodi Radio — 2026-12-25
+
+`plugin.audio.radio-0.1.0.zip` extracted into an isolated Kodi 22.0 RC2 profile
+and enabled over JSON-RPC: Kodi listed it as Kodi Radio, the service started,
+a search listing loaded at `plugin://plugin.audio.radio/?mode=search&name=…`
+and SomaFM Secret Agent played for 7 s. One run; ads off; no data was carried
+over from the old id's profile folder.
+
 ## Audit-fix branch in Kodi 22.0 RC2 — 2026-12-25
 
 Target: Kodi 22.0 RC2 (macOS ARM64, isolated profile, USB sandbox profile),

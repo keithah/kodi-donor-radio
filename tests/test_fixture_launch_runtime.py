@@ -62,7 +62,7 @@ def launch(kodi, monkeypatch):
         params = {'mode': mode, 'id': 'fixture-30045'}
         if nonce is not None:
             params['launch_nonce'] = nonce
-        runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', str(handle),
+        runtime.run_plugin(['plugin://plugin.audio.radio', str(handle),
                             '?' + urlencode(params)])
 
     return SimpleNamespace(runtime=runtime, state=state, calls=calls, behavior=behavior,
@@ -75,7 +75,7 @@ def test_launcher_uses_named_video_player_and_never_default_or_resume(launch):
     request, = [item for item in launch.calls.rpc if item['method'] == 'Player.Open']
     assert request['params']['options'] == {'playername': 'VideoPlayer', 'resume': False}
     target = urlsplit(request['params']['item']['file'])
-    assert target.scheme == 'plugin' and target.netloc == 'plugin.audio.kodi_donor_radio'
+    assert target.scheme == 'plugin' and target.netloc == 'plugin.audio.radio'
     assert parse_qs(target.query) == {'mode': ['play_fixture'], 'id': ['fixture-30045'],
                                     'launch_nonce': [NONCE]}
     assert launch.calls.created == launch.calls.qualified == launch.calls.cancelled == []
@@ -159,19 +159,19 @@ def test_nonce_cannot_qualify_a_direct_script_play(launch):
 
 def test_developer_context_action_does_not_change_ordinary_fixture_entries(launch):
     runtime = launch.runtime
-    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '7', '?mode=tests'])
+    runtime.run_plugin(['plugin://plugin.audio.radio', '7', '?mode=tests'])
     matched = [(url, item) for url, item, _ in launch.state.items
                if parse_qs(urlsplit(url).query).get('id') == ['fixture-30045']]
     url, item = matched[0]
     assert parse_qs(urlsplit(url).query)['mode'] == ['play_fixture']
     assert item.props['IsPlayable'] == 'true'
     assert item.context == [('localized-30173',
-        'RunPlugin(plugin://plugin.audio.kodi_donor_radio?mode=launch_fixture&id=fixture-30045)')]
+        'RunPlugin(plugin://plugin.audio.radio?mode=launch_fixture&id=fixture-30045)')]
 
 
 def test_invalid_ad_settings_do_not_hide_ordinary_fixture_menu(launch):
     launch.state.settings['ad_vast_url'] = ''
-    launch.runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '7', '?mode=tests'])
+    launch.runtime.run_plugin(['plugin://plugin.audio.radio', '7', '?mode=tests'])
     entries = [item for url, item, _ in launch.state.items
                if parse_qs(urlsplit(url).query).get('id') == ['fixture-30045']]
     assert len(entries) == 1

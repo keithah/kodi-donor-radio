@@ -13,7 +13,7 @@ from url_policy import UrlPolicy, origin
 
 CHUNK_BYTES = 64 * 1024
 BODY_BYTES = 1024 * 1024
-USER_AGENT = 'kodi-donor-radio/0.1.0'
+USER_AGENT = 'kodi-radio/0.1.0'
 # Headers that must not leak to a different origin on redirect/wrapper hops.
 CROSS_ORIGIN_STRIP = frozenset({
     'authorization', 'proxy-authorization', 'cookie', 'cookie2', 'referer',

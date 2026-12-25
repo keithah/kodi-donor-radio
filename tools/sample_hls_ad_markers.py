@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
-_LIBRARY = str(Path(__file__).resolve().parents[1] / 'plugin.audio.kodi_donor_radio' /
+_LIBRARY = str(Path(__file__).resolve().parents[1] / 'plugin.audio.radio' /
                'resources' / 'lib')
 if _LIBRARY not in sys.path:
     sys.path.insert(0, _LIBRARY)
