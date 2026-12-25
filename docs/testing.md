@@ -1,6 +1,6 @@
 # Validation record
 
-Entries dated before the rename on 2026-12-25 use the add-on's earlier id
+Every entry except the rename entry just below uses the add-on's earlier id
 `plugin.audio.kodi_donor_radio`, name Kodi Donor Radio and directory of that name;
 it is now `plugin.audio.radio`, Kodi Radio.
 

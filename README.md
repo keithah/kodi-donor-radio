@@ -53,6 +53,11 @@ controls. Keep the bundled service enabled. Changing diagnostics, test mode, or
 the fixture origin restarts the service and retires existing playback sessions.
 Advertising settings apply to the next station selection without a restart.
 
+Builds before 2026-12-25 used the id `plugin.audio.kodi_donor_radio`. Kodi treats
+the new id as a different add-on: uninstall the old one, and to keep places,
+favorites and history, copy `userdata/addon_data/plugin.audio.kodi_donor_radio/`
+to `userdata/addon_data/plugin.audio.radio/` while Kodi is closed.
+
 ## Places, favorites, and map
 
 The root lists setup, saved places, Favorites, genre/country browsing, Search,
