@@ -1427,7 +1427,9 @@ def run_plugin(argv):
             for label, target in ((30111, 'favorites'), (30003, 'tags'), (30002, 'countries'),
                                   (30001, 'search'), (30112, 'map'), (30004, 'settings'),
                                   (30050, 'label_icy_marker')):
-                item(text(label), folder=target not in ('map', 'settings', 'label_icy_marker'), mode=target)
+                # Search runs as a script, not a folder, so its Container.Update is not dropped.
+                item(text(label), folder=target not in ('search', 'map', 'settings', 'label_icy_marker'),
+                     mode=target)
             if xbmcaddon.Addon().getSettingBool('test_mode'):
                 item(text(30007), mode='tests')
         elif action == 'label_icy_marker':
@@ -1476,12 +1478,14 @@ def run_plugin(argv):
             name = _query_text(params.get('name', ''))
             country, tag = _query_text(params.get('country', '')), _query_text(params.get('tag', ''))
             if action == 'search' and 'name' not in params:
-                name = xbmcgui.Dialog().input(text(30001))
-                listing_succeeded = False
-                if name:
-                    # A refresh re-runs this URL, so results must live at one that carries the term.
-                    xbmc.executebuiltin('Container.Update(%s)' % url(mode=action, name=_query_text(name)))
-                return
+                name = _query_text(xbmcgui.Dialog().input(text(30001)))
+                if handle < 0 or not name:
+                    listing_succeeded = False
+                    if name:
+                        # A refresh re-runs this URL, so results must live at one that carries the term.
+                        xbmc.executebuiltin('Container.Update(%s)' % url(mode=action, name=name))
+                    return
+                # Opened as a folder (a saved link): Kodi drops Container.Update while it loads one.
             if action == 'search' and offset == 0 and name.strip():
                 try:
                     RecentSearchStore(profile_path()).record(

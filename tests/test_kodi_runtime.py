@@ -1539,7 +1539,7 @@ def test_root_order_places_and_action_flags_without_network(kodi, monkeypatch):
     assert [i.label for _, i, _ in state.items] == [
         'localized-30110', 'Home', 'Work', 'localized-30111', 'localized-30003',
         'localized-30002', 'localized-30001', 'localized-30112', 'localized-30004', 'localized-30050']
-    assert [folder for _, _, folder in state.items] == [False, True, True, True, True, True, True, False, False, False]
+    assert [folder for _, _, folder in state.items] == [False, True, True, True, True, True, False, False, False, False]
     assert parse_qs(urlsplit(state.items[1][0]).query) == {'mode': ['place'], 'id': [first.place_id]}
     assert parse_qs(urlsplit(state.items[2][0]).query)['id'] == [second.place_id]
     assert browser.clicks == browser.lookups == browser.searches == []
@@ -2289,7 +2289,7 @@ def test_submitted_search_persists_once_and_pagination_preserves_timestamp(kodi,
     runtime, state, profile = kodi
     directory(monkeypatch, runtime)
     state.input = ' Jazz '
-    route(runtime, mode='search')
+    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=search'])
     assert not (profile / 'recent_searches.json').exists()
     route(runtime, mode='search', name=' Jazz ')
     records = RecentSearchStore(profile).list()
@@ -3279,15 +3279,22 @@ def test_typed_search_navigates_to_a_url_that_carries_the_term(kodi, monkeypatch
     runtime, state, profile = kodi
     browser = directory(monkeypatch, runtime)
     state.input = 'smooth jazz)'
-    route(runtime, mode='search')
+    route(runtime)
+    # Kodi drops Container.Update while it loads a folder, so the Search row runs as a script.
+    assert [folder for url, _, folder in state.items if url.endswith('?mode=search')] == [False]
+    state.items.clear(); state.ended.clear()
+    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=search'])
     # A refresh of the keyboard URL would prompt again, so results live at a URL with the term.
-    assert browser.searches == [] and state.items == [] and not state.ended[-1]['succeeded']
+    assert browser.searches == [] and state.items == [] and state.ended == []
     assert state.builtins == [
         'Container.Update(plugin://plugin.audio.kodi_donor_radio?mode=search&name=smooth+jazz%29)']
     assert not (profile / 'recent_searches.json').exists()
     route(runtime, mode='search', name='smooth jazz)')
     assert len(browser.searches) == 1 and state.messages.count('localized-30001') == 1
     assert [r.query for r in RecentSearchStore(profile).list()] == ['smooth jazz)']
+    state.items.clear()
+    route(runtime, mode='search')  # A saved link opens it as a folder: list the results in place.
+    assert state.items and state.ended[-1]['succeeded'] and len(state.builtins) == 1
 
 
 def test_paused_relay_item_is_not_expired_as_idle(kodi):

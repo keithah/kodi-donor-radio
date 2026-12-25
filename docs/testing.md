@@ -1,5 +1,22 @@
 # Validation record
 
+## Audit-fix branch in Kodi 22.0 RC2 — 2026-12-25
+
+Target: Kodi 22.0 RC2 (macOS ARM64, isolated profile, USB sandbox profile),
+add-on from `claude/audit-must-should-fixes`, volume 0, driven over JSON-RPC.
+Network ads on with the default tag's shape pointed at `zoneId=ortb-test-zone`.
+
+| Check | Result |
+| --- | --- |
+| ICY fixture, upstream killed for 4 s after 24 s of audio | Player clock held for about 7 s, then continued in the same Kodi playback |
+| Paused 212 s (idle timeout is 120 s), then resumed | Continued at once on the same upstream connection |
+| Click **Search stations**, type a term | First build: Kodi logged `CGUIMediaWindow::OnMessage - updating in progress` and stayed on the root listing. With the Search row run as a script: results at `?mode=search&name=…`; Back returned to the root with no second prompt |
+| Click a result (SomaFM Secret Agent) | One 30 s ad with impression, start, three quartiles and complete (lag 0.02-0.21 s); station started 2 s later; Kodi did not advance to the next row |
+| Same click 27 s after that ad | `vast_capped`, station started directly |
+
+Limits: one run each, Kodi's reported clock only, no captured audio, no
+production-zone request, `Container.Refresh` on the results not exercised.
+
 ## Continuous-stream frame splice — 2026-11-19
 
 Design and contract: [continuous-splice-design.md](continuous-splice-design.md).
