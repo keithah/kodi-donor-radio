@@ -35,7 +35,8 @@ this repository.
   the id it has in this repository today. Those two files and their
   `schema_version: 1` shape are the whole contract between the add-ons:
   changing either file's name, location or fields breaks `pvr.radio`. Nothing
-  enforces that contract; this note is its only record.
+  enforces that contract and this note is its only record; a pointer beside the
+  stores in `radio_ui.py` and a test pinning the shape are still to be added.
 - **Favorites** become a "Favorites" group in the listener's order. The files
   hold no stream or logo addresses, so names, logos and stream addresses come
   from one Radio Browser `stations/byuuid` request per 50 favorites.
@@ -44,15 +45,22 @@ this repository.
   the stored `radius_km` times 1000), most-clicked first. This is not the
   Python add-on's place listing, which filters bounded country pages itself, so
   the two can show different stations for one place. Two places with the same
-  name share one group.
+  name share one group holding both places' stations.
 - **Adding and removing.** The listener uses the Python add-on's favorites and
   places as before. `pvr.radio` looks at the two files every 15 seconds and asks
   Kodi to refresh when either changed. With nothing saved, the Radio section is
   empty.
 - **Playing.** Kodi gets the station's stream address and plays it itself.
 - **Failures.** If a file is unreadable or Radio Browser does not answer, Kodi
-  keeps the channels and groups it has, and `pvr.radio` retries at growing
-  intervals up to 5 minutes.
+  keeps the channels and groups it already has stored, and `pvr.radio` retries
+  at growing intervals up to 5 minutes. Nothing is kept by `pvr.radio` itself,
+  so on a first start with no network the Radio section is empty until a retry
+  succeeds.
+- **Radio Browser use.** Requests carry the User-Agent `pvr.radio` and go to
+  the round-robin host `all.api.radio-browser.info`, without the Python
+  add-on's mirror discovery. Place searches ask for working stations only;
+  favorites are listed whatever their state. Station details are fetched again
+  when a favorite or place changes, or after 24 hours.
 
 ## Where it departs from this project's rules
 
@@ -64,16 +72,23 @@ change, not settled policy:
   Here Kodi opens the address, so `pvr.radio` can only check its text: it drops
   addresses that are not plain `http(s)`, that carry a `|` (which Kodi reads as
   request options such as method, body and headers), that hold credentials, or
-  that name a loopback, private or link-local IP address. A host name that
-  resolves to a private address, or a redirect to one, is not caught.
+  that name `localhost` or a loopback, private, link-local or multicast IP
+  address (numeric hosts only as plain `a.b.c.d`, no IPv6 literals). A host
+  name that resolves to a private address, including one that changes its
+  answer between lookups, or a redirect to one, is not caught.
 - **Remote logos.** The spec has the Python add-on use bundled artwork and
   never keep remote image addresses. The task for `pvr.radio` asked for station
   logos, so Kodi fetches each station's logo from the address Radio Browser
-  lists, under the same text check, and the logo's host sees the listener's IP
-  address.
+  lists, under the same text check. The logo's host sees the listener's IP
+  address, a logo redirect is followed without any check, and Kodi keeps the
+  remote address and a cached copy of the image.
 - **Click reports.** The spec has one Radio Browser click reported per
   deliberate play. `pvr.radio` reports none; adding it means one more request
   from the add-on each time a channel is tuned.
+- **Play history.** The spec records each play in the Python add-on's history
+  and in a favorite's last-played time. A station tuned from the Radio section
+  updates neither, because `pvr.radio` never writes to the Python profile, so
+  it does not count toward "Recently played" or "Most played" there.
 
 ## What a PVR channel cannot do here
 
