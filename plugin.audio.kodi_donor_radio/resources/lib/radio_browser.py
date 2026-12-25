@@ -10,7 +10,12 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from http_client import Cancelled, HttpClient, HttpError, USER_AGENT, bounded_lookup, read_bounded
 from models import Station
-from radio_ui import bounded_text, coordinates, safe_favicon, station_identifier
+from radio_ui import _number, bounded_text, coordinates, safe_favicon, station_identifier
+
+_MIRROR_SUFFIX = '.api.radio-browser.info'
+# Used only when reverse DNS names no mirror, so listings survive resolvers without PTR.
+_FALLBACK_MIRRORS = ('de1' + _MIRROR_SUFFIX, 'de2' + _MIRROR_SUFFIX, 'nl1' + _MIRROR_SUFFIX,
+                     'at1' + _MIRROR_SUFFIX)
 
 
 def discover_mirrors(cancel=None, timeout=5):
@@ -22,18 +27,22 @@ def discover_mirrors(cancel=None, timeout=5):
 
 def _lookup_mirrors(cancel, deadline):
     names = set()
-    for record in socket.getaddrinfo('all.api.radio-browser.info', 443, type=socket.SOCK_STREAM):
+    try:
+        records = socket.getaddrinfo('all.api.radio-browser.info', 443, type=socket.SOCK_STREAM)
+    except OSError:
+        records = ()  # The fallback names may still resolve.
+    for record in records:
         if cancel.is_set():
             raise Cancelled('Request cancelled')
         if time.monotonic() >= deadline:
             raise TimeoutError('Mirror discovery timed out')
         try:
             name = socket.gethostbyaddr(record[4][0])[0].rstrip('.').lower()
-            if name.endswith('.api.radio-browser.info'):
+            if name.endswith(_MIRROR_SUFFIX):
                 names.add('https://' + name)
         except OSError:
             continue
-    mirrors = sorted(names)
+    mirrors = sorted(names or ('https://' + name for name in _FALLBACK_MIRRORS))
     random.shuffle(mirrors)
     return mirrors
 
@@ -106,7 +115,7 @@ class RadioBrowser:
         if tag:
             params['tagExact'] = 'true'
         params.update(self._page(offset, limit))
-        params['hidebroken'] = 'true'
+        params.update(hidebroken='true', order='clickcount', reverse='true')
         rows = self._json('/json/stations/search', params)
         return self._stations(rows), len(rows) >= limit
 
@@ -126,13 +135,20 @@ class RadioBrowser:
         rows = self._json('/json/stations/search', params)
         return self._stations(rows), len(rows) >= limit
 
-    def geographic(self, code, offset, limit=50):
-        """One directory page, not a radius query; retain the raw cursor on malformed rows."""
+    def geographic(self, code, offset, limit=50, near=None):
+        """One directory page; retain the raw cursor on malformed rows.
+
+        near=(latitude, longitude, radius_km) makes the directory filter by distance.
+        """
         self._country_code(code, optional=True)
         params = {'has_geo_info': 'true', 'hidebroken': 'true',
                   'order': 'clickcount', 'reverse': 'true'}
         if code:
             params['countrycode'] = code
+        if near is not None:
+            latitude, longitude, radius_km = near
+            params['geo_lat'], params['geo_long'] = coordinates(latitude, longitude)
+            params['geo_distance'] = round(_number(radius_km, 0.001, 20040) * 1000)
         params.update(self._page(offset, limit))
         rows = self._json('/json/stations/search', params)
         stations = self._stations(rows)
@@ -233,11 +249,14 @@ class RadioBrowser:
     def countries(self):
         return self._names('/json/countries', {'limit': 300})
 
+    def _tag_page(self, offset, limit):
+        return dict(self._page(offset, limit), order='stationcount', reverse='true')
+
     def tags(self, offset, limit=50):
-        return self._names('/json/tags', self._page(offset, limit))
+        return self._names('/json/tags', self._tag_page(offset, limit))
 
     def tags_page(self, offset, limit=50):
-        return self._names('/json/tags', self._page(offset, limit), with_more=True)
+        return self._names('/json/tags', self._tag_page(offset, limit), with_more=True)
 
     def click(self, uuid):
         """One invocation per user selection; uncertain delivery is never retried."""

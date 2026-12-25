@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Serialize this add-on's Kodi Player.play starts across addon invocations."""
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import os
 from pathlib import Path
 import threading
@@ -32,7 +32,8 @@ def profile_file_lock(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        os.chmod(str(path), 0o600)
+        with suppress(OSError):  # Android storage may not support modes.
+            os.chmod(str(path), 0o600)
         if os.name == 'nt':
             import msvcrt
             if os.fstat(fd).st_size == 0:
@@ -100,7 +101,8 @@ class PlaybackStartArbiter:
         intent_path = Path(str(self.lock_path) + '.intent')
         fd = os.open(str(intent_path), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
         try:
-            os.chmod(str(intent_path), 0o600)
+            with suppress(OSError):
+                os.chmod(str(intent_path), 0o600)
             os.write(fd, value.encode('ascii'))
             os.fsync(fd)
         finally:

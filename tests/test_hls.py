@@ -96,7 +96,6 @@ def test_adswizz_ad_segments_require_context_and_delivery_host_without_retaining
     '#EXT-X-SESSION-KEY:METHOD=AES-128,URI="key"',
     '#EXT-X-PART:DURATION=1,URI="part"',
     '#EXT-X-PRELOAD-HINT:TYPE=PART,URI="part"',
-    '#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES',
     '#EXT-X-PART-INF:PART-TARGET=1',
     '#EXT-X-SKIP:SKIPPED-SEGMENTS=5',
     '#EXT-X-RENDITION-REPORT:URI="other"',
@@ -449,3 +448,81 @@ def test_scheme_relative_bare_cue_uri_fails_closed(cue):
     from hls import UnsupportedPlaylist
     with pytest.raises(UnsupportedPlaylist):
         parse('#EXTM3U\n#EXT-X-TARGETDURATION:6\n' + cue + '\n#EXTINF:6,\nseg.aac\n')
+
+
+@pytest.mark.parametrize('text', [
+    '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10\nseg.aac\n',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nseg.aac \t\r\n',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,Artist\t- Title\nseg.aac\n',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:9.6\n#EXTINF:10,\nseg.aac\n',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-SERVER-CONTROL:CAN-SKIP-UNTIL=12.0\n#EXTINF:10,\nseg.aac\n',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-NEVER-HEARD-OF-IT:1\n#EXTINF:10,\nseg.aac\n',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,caf\ufffd\nseg.aac\n',
+])
+def test_real_world_media_playlist_syntax_is_accepted(text):
+    from hls import rewrite_playlist
+    playlist = parse(text)
+    assert [(s.duration, s.uri) for s in playlist.segments] == [(10, FINAL_URL.rsplit('/', 1)[0] + '/seg.aac')]
+    assert playlist.target_duration == 10
+    rewritten = rewrite_playlist(playlist, lambda url: '/opaque/seg')
+    assert '\n/opaque/seg\n' in rewritten.replace('\r', '')
+
+
+def test_variant_attributes_tolerate_space_after_comma_and_trailing_comma():
+    playlist = parse('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000, CODECS="mp4a.40.2",\nlow.m3u8\n'
+                     '#EXT-X-MEDIA:TYPE=AUDIO, GROUP-ID="a", NAME="x", URI="audio.m3u8"\n')
+    assert playlist.is_master
+    from hls import rewrite_playlist
+    assert rewrite_playlist(playlist, lambda url: '/opaque/' + url.rsplit('/', 1)[-1]) == (
+        '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000, CODECS="mp4a.40.2",\n/opaque/low.m3u8\n'
+        '#EXT-X-MEDIA:TYPE=AUDIO, GROUP-ID="a", NAME="x", URI="/opaque/audio.m3u8"\n')
+
+
+@pytest.mark.parametrize('cue', [
+    '#EXT-X-DATERANGE:ID="a",START-DATE="2026-10-21T12:00:00Z",bad attribute',
+    '#EXT-X-DATERANGE:ID="a",ID="b"',
+    '#EXT-X-DATERANGE:junk',
+    '#EXT-X-CUE-OUT:DURATION=30,=',
+    '#EXT-X-CUE-OUT-CONT:ElapsedTime=5,"',
+])
+def test_malformed_cue_attributes_yield_no_cue_instead_of_failing_the_playlist(cue):
+    playlist = parse('#EXTM3U\n#EXT-X-TARGETDURATION:6\n' + cue + '\n#EXTINF:6,\nseg.aac\n')
+    assert len(playlist.segments) == 1 and playlist.cues == ()
+
+
+def test_daterange_trailing_comma_keeps_its_cue():
+    playlist = parse('#EXTM3U\n#EXT-X-TARGETDURATION:6\n'
+                     '#EXT-X-DATERANGE:ID="a",START-DATE="2026-10-21T12:00:00Z",\n#EXTINF:6,\nseg.aac\n')
+    assert playlist.cues[0].attributes == {'ID': 'a', 'START-DATE': '2026-10-21T12:00:00Z'}
+
+
+@pytest.mark.parametrize('cue', [
+    '#EXT-X-DATERANGE:ID="a",X-ASSET-URI="direct",',
+    '#EXT-X-DATERANGE:ID="a",bad attribute,X-ASSET-URI="direct"',
+    '#EXT-X-DATERANGE:bad attribute,NOTE="https://upstream.example/hidden"',
+    '#EXT-X-CUE-OUT:DURATION=30,=,URL="../hidden"',
+])
+def test_malformed_cue_attributes_cannot_hide_references(cue):
+    from hls import UnsupportedPlaylist
+    with pytest.raises(UnsupportedPlaylist):
+        parse('#EXTM3U\n#EXT-X-TARGETDURATION:6\n' + cue + '\n#EXTINF:6,\nseg.aac\n')
+
+
+@pytest.mark.parametrize('text', [
+    '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg one.aac\n',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg\tone.aac\n',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:0.0\n#EXTINF:6,\nseg.aac\n',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:,\nseg.aac\n',
+    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000 CODECS="mp4a.40.2"\nlow.m3u8\n',
+    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000,,CODECS="mp4a.40.2"\nlow.m3u8\n',
+])
+def test_lenient_syntax_still_rejects_broken_playlists(text):
+    from hls import InvalidPlaylist
+    with pytest.raises(InvalidPlaylist):
+        parse(text)
+
+
+def test_unicode_whitespace_line_is_not_skipped_as_blank():
+    from hls import InvalidPlaylist
+    with pytest.raises(InvalidPlaylist):
+        parse('#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\n\xa0\na.ts\n')

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Safe display records, private profile stores, and pure geographic helpers."""
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import hashlib
 import json
 import math
@@ -201,7 +201,8 @@ class _Store:
     def _mutation(self):
         """Serialize profile read-modify-write across Kodi's addon processes."""
         self.profile.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(self.profile, 0o700)
+        with suppress(OSError):  # Android storage may not support modes.
+            os.chmod(self.profile, 0o700)
         with profile_file_lock(self.profile / ('.' + self.filename + '.lock')):
             yield
 
@@ -213,13 +214,15 @@ class _Store:
         if len(data) > MAX_FILE_BYTES:
             raise ValueError('Profile file too large')
         self.profile.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(self.profile, 0o700)
+        with suppress(OSError):  # Android storage may not support modes.
+            os.chmod(self.profile, 0o700)
         descriptor, temporary = tempfile.mkstemp(prefix='.' + self.filename, dir=str(self.profile))
         try:
             with os.fdopen(descriptor, 'wb') as target:
                 # chmod(path) is available on the add-on's older Windows Python
                 # targets, while os.fchmod is not consistently exposed there.
-                os.chmod(temporary, 0o600)
+                with suppress(OSError):
+                    os.chmod(temporary, 0o600)
                 target.write(data)
                 target.flush()
                 os.fsync(target.fileno())

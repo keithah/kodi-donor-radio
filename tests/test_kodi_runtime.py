@@ -65,7 +65,7 @@ class Directory:
     def search_country_page(self, code, offset, limit=50):
         stations = self.search_country(code, offset, limit)
         return stations, len(stations) == limit
-    def geographic(self, code, offset, limit=50): return [], False
+    def geographic(self, code, offset, limit=50, near=None): return [], False
 
 
 def directory(monkeypatch, runtime):
@@ -96,7 +96,7 @@ def test_station_listing_recovers_when_favorites_are_unreadable(kodi, monkeypatc
     (profile / 'favorites.json').write_text('{invalid')
     browser = directory(monkeypatch, runtime)
     browser.search = lambda *args, **kwargs: [STATION]
-    route(runtime, mode='search')
+    route(runtime, mode='search', name='jazz')
     assert state.items[0][1].label == STATION.name
     assert ('localized-30121', 'RunPlugin(plugin://plugin.audio.kodi_donor_radio?mode=favorite_add&uuid=station-1)') in state.items[0][1].context
     assert state.ended == [{'succeeded': True, 'cacheToDisc': False}]
@@ -108,7 +108,7 @@ def test_map_launch_recovers_when_saved_profile_files_are_unreadable(kodi, monke
     (profile / 'favorites.json').write_text('{invalid')
     browser = directory(monkeypatch, runtime)
     browser.by_uuid = lambda *_args: (_ for _ in ()).throw(OSError('offline'))
-    browser.geographic = lambda *args: ([], False)
+    browser.geographic = lambda *args, **kwargs: ([], False)
     opened = install_map_window(monkeypatch)
     route(runtime, mode='map', uuid=STATION.uuid)
     assert opened and opened[-1].kwargs['stations'] == []
@@ -183,7 +183,7 @@ def test_icy_marker_scenarios_are_selectable_with_localized_labels_and_exact_ori
 
 
 @pytest.mark.parametrize('params,expected', [
-    ({'action':'search'},('jazz','','',0,50)),
+    ({'action':'search','name':'jazz'},('jazz','','',0,50)),
     ({'action':'stations','country':'France','offset':'50'},('','France','',50,50)),
     ({'action':'stations','tag':'jazz','offset':'100'},('','','jazz',100,50)),
 ])
@@ -233,7 +233,7 @@ def test_place_continuation_does_not_show_empty_warning_with_results(kodi, monke
     place = PlaceStore(profile).save('Home', 0, 0, 25)
     station = Station('nearby', 'Nearby', 'https://x.example/live', '', False,
                       latitude=0, longitude=0)
-    browser.geographic = lambda code, offset, limit: ([station], True)
+    browser.geographic = lambda code, offset, limit, near=None: ([station], True)
     route(runtime, mode='place', id=place.place_id)
     assert len(state.items) == 2
     assert 'localized-30116' not in state.messages
@@ -252,7 +252,7 @@ def test_map_preview_reuses_discovered_directory_mirrors(kodi, monkeypatch):
         @property
         def mirror_urls(self): return tuple(self._mirrors)
         def by_uuid(self, uuid): return STATION
-        def geographic(self, code, offset, limit): return [STATION], False
+        def geographic(self, code, offset, limit, near=None): return [STATION], False
 
     monkeypatch.setattr(runtime, 'RadioBrowser', Browser)
     descriptor = ServiceDescriptor(32123, 'a' * 48, 'b' * 64)
@@ -275,7 +275,7 @@ def test_map_preview_reuses_discovered_directory_mirrors(kodi, monkeypatch):
 def test_root_and_station_context_open_same_shared_map_without_clicks(kodi, monkeypatch):
     runtime, state, profile = kodi
     browser = directory(monkeypatch, runtime)
-    browser.geographic = lambda code, offset, limit: ([STATION], False)
+    browser.geographic = lambda code, offset, limit, near=None: ([STATION], False)
     opened = install_map_window(monkeypatch)
     route(runtime, mode='map')
     assert opened[-1].kwargs['selected_uuid'] == '' and opened[-1].modal
@@ -322,7 +322,7 @@ def test_map_selected_lookup_failure_keeps_successful_discovery_and_reports_look
     browser = directory(monkeypatch, runtime)
     def failed(uuid): raise OSError('lookup unavailable')
     browser.by_uuid = failed
-    browser.geographic = lambda *args: ([STATION], False)
+    browser.geographic = lambda *args, **kwargs: ([STATION], False)
     opened = install_map_window(monkeypatch)
     route(runtime, mode='map', uuid=STATION.uuid)
     assert opened[-1].kwargs['status_message'] == 'localized-30164'
@@ -407,14 +407,14 @@ def test_map_scan_is_bounded_and_keeps_a_selected_station(kodi):
     runtime, _, _ = kodi
     requests = []
     class Browser:
-        def geographic(self, code, offset, limit):
+        def geographic(self, code, offset, limit, near=None):
             requests.append((code, offset, limit))
             return [STATION] * limit, True
     result = runtime._map_stations(Browser(), 'CA', None, threading.Event())
     assert len(result) == 200
     assert requests == [('CA', 0, 50), ('CA', 50, 50), ('CA', 100, 50), ('CA', 150, 50)]
     selected = Station('selected', 'Selected', 'https://radio.example/live', 'MP3', False)
-    result = runtime._map_stations(type('Browser', (), {'geographic': lambda *args: ([], False)})(),
+    result = runtime._map_stations(type('Browser', (), {'geographic': lambda *args, **kwargs: ([], False)})(),
                                    '', selected, threading.Event())
     assert result == [selected]
 
@@ -422,7 +422,7 @@ def test_map_scan_is_bounded_and_keeps_a_selected_station(kodi):
 def test_map_scan_reserves_one_of_200_slots_for_absent_context_station(kodi):
     runtime, _, _ = kodi
     class Browser:
-        def geographic(self, code, offset, limit):
+        def geographic(self, code, offset, limit, near=None):
             page = [Station('scan-%03d' % index, 'Scanned %03d' % index,
                             'https://radio.example/live', 'MP3', False)
                     for index in range(offset, offset + limit)]
@@ -1539,7 +1539,7 @@ def test_root_order_places_and_action_flags_without_network(kodi, monkeypatch):
     assert [i.label for _, i, _ in state.items] == [
         'localized-30110', 'Home', 'Work', 'localized-30111', 'localized-30003',
         'localized-30002', 'localized-30001', 'localized-30112', 'localized-30004', 'localized-30050']
-    assert [folder for _, _, folder in state.items] == [False, True, True, True, True, True, True, False, False, False]
+    assert [folder for _, _, folder in state.items] == [False, True, True, True, True, True, False, False, False, False]
     assert parse_qs(urlsplit(state.items[1][0]).query) == {'mode': ['place'], 'id': [first.place_id]}
     assert parse_qs(urlsplit(state.items[2][0]).query)['id'] == [second.place_id]
     assert browser.clicks == browser.lookups == browser.searches == []
@@ -1739,7 +1739,7 @@ def test_place_local_radius_ranks_click_count_and_uses_saved_country(kodi, monke
     calls=[]
     stations = [Station(uuid, name, 'https://x.example/live', '', False, latitude=lat, longitude=0, click_count=clicks)
         for uuid,name,lat,clicks in [('z','Z',0,1),('b','A',0,5),('a','A',.1,5),('far','Far',40,99)]]
-    browser.geographic = lambda code, offset, limit: calls.append((code,offset,limit)) or (stations, False)
+    browser.geographic = lambda code, offset, limit, near=None: calls.append((code,offset,limit)) or (stations, False)
     route(runtime, mode='place', id=place.place_id)
     assert [parse_qs(urlsplit(link).query)['uuid'][0] for link,_,_ in state.items] == ['a','b','z']
     assert calls == [('FR',0,50)] and browser.clicks == []
@@ -1751,7 +1751,7 @@ def test_place_scan_budget_and_continuation_do_not_claim_complete_empty(kodi, mo
     browser = directory(monkeypatch, runtime)
     place = PlaceStore(profile).save('Home', 0, 0, 25)
     calls=[]
-    browser.geographic = lambda code, offset, limit: calls.append((code,offset,limit)) or ([], True)
+    browser.geographic = lambda code, offset, limit, near=None: calls.append((code,offset,limit)) or ([], True)
     route(runtime, mode='place', id=place.place_id)
     assert calls == [('',0,50),('',50,50),('',100,50),('',150,50)]
     assert 'localized-30116' in state.messages and 'localized-30113' not in state.messages
@@ -1880,7 +1880,7 @@ def setup_directory(monkeypatch, runtime):
     browser = directory(monkeypatch, runtime)
     browser.geo_calls = []
     browser.country_entries = lambda: [('France', 'FR'), ('Japan', 'JP')]
-    def geographic(code, offset, limit):
+    def geographic(code, offset, limit, near=None):
         browser.geo_calls.append((code, offset, limit))
         return [Station('paris', 'Paris Radio', 'https://secret.example/stream', 'MP3', False,
                         city='Paris', country='France', country_code='FR', latitude=48.8, longitude=2.3),
@@ -1940,7 +1940,7 @@ def test_guided_setup_preserves_pending_places_after_empty_country(kodi, monkeyp
     browser = setup_directory(monkeypatch, runtime)
     browser.country_entries = lambda: [('France', 'FR'), ('Japan', 'JP'), ('Spain', 'ES')]
 
-    def geographic(code, offset, limit):
+    def geographic(code, offset, limit, near=None):
         browser.geo_calls.append((code, offset, limit))
         if code == 'FR':
             return [Station('paris', 'Paris Radio', 'https://secret.example/stream', 'MP3', False,
@@ -1975,7 +1975,7 @@ def test_setup_uses_truthful_station_area_when_official_schema_has_no_city(kodi,
            'geo_long': -1.7, 'codec': 'MP3', 'hls': 0}
     parsed = RadioBrowser._stations([row])
     assert len(parsed) == 1 and parsed[0].city == '' and parsed[0].state == 'Brittany'
-    browser.geographic = lambda *args: (parsed, False)
+    browser.geographic = lambda *args, **kwargs: (parsed, False)
     state.dialog_choices = [0, 0, 0, 0, 1]
     route(runtime, mode='setup')
     places = radio_ui.PlaceStore(profile).list()
@@ -1992,7 +1992,7 @@ def test_setup_uses_truthful_station_area_when_official_schema_has_no_city(kodi,
 def test_setup_rejects_candidates_without_valid_coordinates(kodi, monkeypatch, station):
     runtime, state, profile = kodi
     browser = setup_directory(monkeypatch, runtime)
-    browser.geographic = lambda *args: ([station], False)
+    browser.geographic = lambda *args, **kwargs: ([station], False)
     state.dialog_choices = [1, 0]
     state.dialog_inputs = ['City']
     route(runtime, mode='setup')
@@ -2006,7 +2006,7 @@ def test_setup_cities_are_deduplicated_matched_and_scan_is_bounded(kodi, monkeyp
     browser = setup_directory(monkeypatch, runtime)
     raw = browser.geographic('', 0, 50)[0]
     browser.geo_calls.clear()
-    def geographic(code, offset, limit):
+    def geographic(code, offset, limit, near=None):
         browser.geo_calls.append((code, offset, limit)); return raw * 25, True
     browser.geographic = geographic
     state.dialog_choices, state.dialog_inputs = [1, 0, -1], ['Paris']
@@ -2021,7 +2021,7 @@ def test_setup_candidates_merge_nearby_same_named_places_but_keep_distant_ones(k
     from threading import Event
     runtime, _, _ = kodi
     browser = setup_directory(monkeypatch, runtime)
-    browser.geographic = lambda *_args: ([
+    browser.geographic = lambda *_args, **kwargs: ([
         Station('paris-1', 'Paris One', 'https://secret.example/stream', 'MP3', False,
                 city='Paris', country='France', country_code='FR',
                 latitude=48.8401, longitude=2.3001),
@@ -2058,7 +2058,7 @@ def test_setup_failure_after_pending_place_does_not_write_and_abort_is_respected
     runtime, state, profile = kodi
     browser = setup_directory(monkeypatch, runtime)
     real_geo = browser.geographic
-    def geographic(*args):
+    def geographic(*args, **kwargs):
         if browser.geo_calls: raise OSError('offline')
         return real_geo(*args)
     browser.geographic = geographic
@@ -2289,7 +2289,9 @@ def test_submitted_search_persists_once_and_pagination_preserves_timestamp(kodi,
     runtime, state, profile = kodi
     directory(monkeypatch, runtime)
     state.input = ' Jazz '
-    route(runtime, mode='search')
+    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=search'])
+    assert not (profile / 'recent_searches.json').exists()
+    route(runtime, mode='search', name=' Jazz ')
     records = RecentSearchStore(profile).list()
     assert len(records) == 1 and (records[0].query, records[0].scope) == (' Jazz ', 'name')
     assert records[0].timestamp
@@ -2313,7 +2315,7 @@ def test_recent_search_profile_error_does_not_hide_results(kodi, monkeypatch):
     runtime, state, profile = kodi
     directory(monkeypatch, runtime)
     (profile / 'recent_searches.json').write_text('invalid')
-    route(runtime, mode='search')
+    route(runtime, mode='search', name='jazz')
     assert any(item.label == 'Station One' for _, item, _ in state.items)
     assert state.ended[-1]['succeeded']
     assert (profile / 'recent_searches.json').read_text() == 'invalid'
@@ -2397,7 +2399,7 @@ def test_profile_disk_failure_does_not_block_requested_action(kodi, monkeypatch,
     store_type = HistoryStore if store_name == 'HistoryStore' else RecentSearchStore
     def fail(*args): raise OSError('disk full')
     monkeypatch.setattr(store_type, '_write', fail)
-    route(runtime, mode=mode, uuid='station-1')
+    route(runtime, mode=mode, uuid='station-1', name='jazz')
     if mode == 'play':
         assert len(state.resolved) == 1 and state.resolved[0][0]
         assert browser.clicks == ['station-1']
@@ -2465,7 +2467,7 @@ def test_directory_cache_place_identity_stale_and_safe_rows(kodi, monkeypatch):
     other = store.save('Other', 0, 0, 25)
     browser = directory(monkeypatch, runtime)
     calls = []
-    def fetch(code, offset, limit):
+    def fetch(code, offset, limit, near=None):
         calls.append(offset)
         return [replace(STATION, latitude=0, longitude=0)], True
     browser.geographic = fetch
@@ -2478,7 +2480,7 @@ def test_directory_cache_place_identity_stale_and_safe_rows(kodi, monkeypatch):
     route(runtime, mode='place', id=place.place_id)
     assert calls == [0, 0, 50, 0]
     now[0] += 86400
-    browser.geographic = lambda *args: (_ for _ in ()).throw(OSError('offline'))
+    browser.geographic = lambda *args, **kwargs: (_ for _ in ()).throw(OSError('offline'))
     state.items.clear()
     route(runtime, mode='place', id=place.place_id)
     assert state.items[0][1].label == 'Station One'
@@ -2497,7 +2499,7 @@ def test_directory_cache_map_exact_view_country_and_stale(kodi, monkeypatch):
     monkeypatch.setattr(runtime, 'DirectoryCacheStore', lambda path: radio_ui.DirectoryCacheStore(path, clock=lambda: now[0]), raising=False)
     browser = directory(monkeypatch, runtime)
     calls = []
-    def fetch(code, offset, limit): calls.append(code); return [replace(STATION, latitude=0, longitude=0)], False
+    def fetch(code, offset, limit, near=None): calls.append(code); return [replace(STATION, latitude=0, longitude=0)], False
     browser.geographic = fetch
     opened = install_map_window(monkeypatch)
     view = [MapView(10, -10, -20, 20, 1000, 650)]
@@ -2520,7 +2522,7 @@ def test_directory_cache_map_exact_view_country_and_stale(kodi, monkeypatch):
     route(runtime, mode='map')
     assert calls == ['CA'] * 7 + ['FR']
     now[0] += 86400
-    browser.geographic = lambda *args: (_ for _ in ()).throw(OSError('offline'))
+    browser.geographic = lambda *args, **kwargs: (_ for _ in ()).throw(OSError('offline'))
     route(runtime, mode='map')
     assert opened[-1].kwargs['stations'][0].name == 'Station One'
 
@@ -2646,7 +2648,7 @@ def test_directory_cache_cancelled_fetch_never_returns_stale(kodi, monkeypatch, 
     now = [1000000.0]
     monkeypatch.setattr(runtime, 'DirectoryCacheStore', lambda path: radio_ui.DirectoryCacheStore(path, clock=lambda: now[0]))
     browser = directory(monkeypatch, runtime)
-    browser.geographic = lambda *args: ([replace(STATION, latitude=0, longitude=0)], False)
+    browser.geographic = lambda *args, **kwargs: ([replace(STATION, latitude=0, longitude=0)], False)
     browser.tags_page = lambda *args: (['jazz'], False)
     opened = install_map_window(monkeypatch)
     place = radio_ui.PlaceStore(profile).save('Home', 0, 0, 25)
@@ -3272,6 +3274,116 @@ def test_only_a_break_continuation_skips_the_reservation(kodi, monkeypatch, para
     assert order == expected and state.resolved[0][0] is True
 
 
+def test_typed_search_navigates_to_a_url_that_carries_the_term(kodi, monkeypatch):
+    from radio_ui import RecentSearchStore
+    runtime, state, profile = kodi
+    browser = directory(monkeypatch, runtime)
+    state.input = 'smooth jazz)'
+    route(runtime)
+    # Kodi drops Container.Update while it loads a folder, so the Search row runs as a script.
+    assert [folder for url, _, folder in state.items if url.endswith('?mode=search')] == [False]
+    state.items.clear(); state.ended.clear()
+    runtime.run_plugin(['plugin://plugin.audio.kodi_donor_radio', '-1', '?mode=search'])
+    # A refresh of the keyboard URL would prompt again, so results live at a URL with the term.
+    assert browser.searches == [] and state.items == [] and state.ended == []
+    assert state.builtins == [
+        'Container.Update(plugin://plugin.audio.kodi_donor_radio?mode=search&name=smooth+jazz%29)']
+    assert not (profile / 'recent_searches.json').exists()
+    route(runtime, mode='search', name='smooth jazz)')
+    assert len(browser.searches) == 1 and state.messages.count('localized-30001') == 1
+    assert [r.query for r in RecentSearchStore(profile).list()] == ['smooth jazz)']
+    state.items.clear()
+    route(runtime, mode='search')  # A saved link opens it as a folder: list the results in place.
+    assert state.items and state.ended[-1]['succeeded'] and len(state.builtins) == 1
+
+
+def test_paused_relay_item_is_not_expired_as_idle(kodi):
+    runtime, state, profile = kodi
+    closed, seen = [], []
+    def action(monitor):
+        player = state.players[-1]
+        if state.waits == 1:
+            player.owned, player.playing = 'a' * 48, True  # Kodi reports a paused item as playing.
+        elif state.waits == 2:
+            player.manager._session = SimpleNamespace(
+                active=False, last_used=time.monotonic() - 3600, fixture_launch_nonce=None,
+                expire_icy_markers=lambda at: None, close=lambda reason=None: closed.append(reason))
+        elif state.waits == 5:
+            seen.append(list(closed))
+            player.playing = False
+        elif state.waits == 8:
+            seen.append(list(closed))
+            state.abort = True
+    state.action = action
+    runtime.run_service()
+    assert seen == [[], ['idle_timeout']]
+
+
+def test_unexpected_tick_error_is_logged_once_and_service_keeps_running(kodi, monkeypatch):
+    runtime, state, profile = kodi
+    monkeypatch.setattr(runtime.xbmc, 'LOGERROR', 3, raising=False)
+    def boom(self): raise RuntimeError('boom')
+    monkeypatch.setattr(runtime.RelayPlayer, 'sample_ads', boom)
+    state.action = lambda monitor: setattr(state, 'abort', state.waits >= 3)
+    runtime.run_service()
+    assert state.waits >= 3 and len(state.logs) == 1 and 'RuntimeError' in state.logs[0]
+
+
+def test_failed_service_start_is_retried_after_30_seconds_with_one_notification(kodi, monkeypatch):
+    runtime, state, profile = kodi
+    state.settings.update(test_mode=True, test_origin='http://private.example')
+    clock, starts = [0.0], []
+    class Clock:
+        def monotonic(self): return clock[0]
+        def __getattr__(self, name): return getattr(time, name)
+    monkeypatch.setattr(runtime, 'time', Clock())
+    monkeypatch.setattr(runtime.CreativeCache, 'cleanup_abandoned',
+                        staticmethod(lambda profile: starts.append(True)))
+    def action(monitor):
+        clock[0] += 31
+        state.abort = state.waits >= 3
+    state.action = action
+    runtime.run_service()
+    assert len(starts) >= 2
+    assert state.notifications == [('localized-30000', 'localized-30014', 'error', 5000)]
+
+
+def test_service_starts_when_storage_rejects_chmod(kodi, monkeypatch):
+    runtime, state, profile = kodi
+    def refuse(path, mode): raise OSError('modes unsupported')
+    monkeypatch.setattr(runtime.os, 'chmod', refuse)
+    seen = []
+    state.action = lambda monitor: (seen.append(runtime.read_descriptor(profile)), setattr(state, 'abort', True))
+    runtime.run_service()
+    assert len(seen) == 1 and seen[0].port > 0 and not state.notifications
+
+
+def test_lab_and_partner_settings_are_expert_level():
+    settings = ET.parse(ADDON / 'resources/settings.xml')
+    levels = {node.get('id'): node.findtext('level') for node in settings.iter('setting')}
+    listener = {'run_setup', 'guided_setup', 'offer_setup_row', 'preview_on_browse', 'diagnostics',
+                'network_ads_enabled', 'network_vast_url'}
+    assert {key for key, level in levels.items() if level == '0'} == listener
+    assert {level for key, level in levels.items() if key not in listener} == {'3'}
+
+
+def test_place_and_map_ask_the_directory_for_the_radius(kodi, monkeypatch):
+    from radio_ui import PlaceStore, distance_km
+    runtime, state, profile = kodi
+    browser = directory(monkeypatch, runtime)
+    opened = install_map_window(monkeypatch)
+    place = PlaceStore(profile).save('Home', 48.5, 2.25, 40, country_code='FR')
+    calls = []
+    browser.geographic = lambda code, offset, limit, near=None: calls.append(near) or ([], False)
+    route(runtime, mode='place', id=place.place_id)
+    assert calls == [(48.5, 2.25, 40)]
+    route(runtime, mode='map')
+    latitude, longitude, radius = calls[1]
+    view = runtime._map_view(place=place)
+    assert (round(latitude, 6), round(longitude, 6)) == (48.5, 2.25) and len(opened) == 1
+    assert all(distance_km(latitude, longitude, lat, lon) <= radius
+               for lat in (view.north, view.south) for lon in (view.west, view.east))
+
 # CodeRabbit round on 9cc2d6a.
 import test_network_ads as nt  # noqa: E402
 from network_ads import NetworkAdConfig as _NetCfg  # noqa: E402
@@ -3523,3 +3635,14 @@ def test_a_playlist_api_error_does_not_break_the_ad_start(kodi, monkeypatch):
     player.file = ad['url']; player.playing = True; player.onAVStarted()
     svc.close()
     assert player.network_token == ad['token']
+
+
+def test_start_that_still_fails_after_a_settings_edit_notifies_again(kodi):
+    runtime, state, profile = kodi
+    state.settings.update(test_mode=True, test_origin='http://private.example')
+    def action(monitor):
+        monitor.settings_changed = state.waits == 1  # One edit, still invalid.
+        state.abort = state.waits >= 4
+    state.action = action
+    runtime.run_service()
+    assert state.notifications == [('localized-30000', 'localized-30014', 'error', 5000)] * 2

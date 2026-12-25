@@ -25,33 +25,33 @@
       </group>
       <group id="2" label="30033">
         <setting id="test_mode" type="boolean" label="30034" help="30035">
-          <level>0</level><default>false</default><control type="toggle"/>
+          <level>3</level><default>false</default><control type="toggle"/>
         </setting>
         <setting id="test_origin" type="string" label="30036" help="30037">
-          <level>0</level><default>http://127.0.0.1:8765</default>
+          <level>3</level><default>http://127.0.0.1:8765</default>
           <control type="edit" format="string"/>
         </setting>
       </group>
       <group id="3" label="30038">
         <setting id="ad_enabled" type="boolean" label="30039" help="30040">
-          <level>0</level><default>false</default><control type="toggle"/>
+          <level>3</level><default>false</default><control type="toggle"/>
         </setting>
         <setting id="ad_preroll" type="boolean" label="30041">
-          <level>0</level><default>false</default><control type="toggle"/>
+          <level>3</level><default>false</default><control type="toggle"/>
         </setting>
         <setting id="ad_midroll" type="boolean" label="30042">
-          <level>0</level><default>false</default><control type="toggle"/>
+          <level>3</level><default>false</default><control type="toggle"/>
         </setting>
         <setting id="ad_vast_url" type="string" label="30043" help="30044">
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
         <setting id="ad_continuous" type="boolean" label="30214" help="30215">
-          <level>0</level><default>false</default><control type="toggle"/>
+          <level>3</level><default>false</default><control type="toggle"/>
         </setting>
         <setting id="ad_continuous_creative" type="string" label="30216" help="30217">
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
       </group>
       <group id="5" label="30181">
@@ -60,70 +60,70 @@
         </setting>
         <setting id="network_vast_url" type="string" label="30184" help="30185">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
-          <level>0</level><default>https://ssp.audiocdn.com/vast/tag?zoneId=ortb-test-zone&amp;position=pre</default><control type="edit" format="string"/>
+          <level>0</level><default>https://ssp.audiocdn.com/vast/tag?zoneId=98e6291a&amp;position=pre&amp;content_genre={GENRE}&amp;content_language={LANGUAGE}&amp;app_name=Kodi&amp;bundle_id={BUNDLE_ID}&amp;maid={DEVICE_AD_ID}&amp;lmt={LIMIT_AD_TRACKING}&amp;maxAds={NUMBER_OF_ADS}&amp;gdpr={GDPR}&amp;consent={GDPR_CONSENT}&amp;ip={LISTENER_IP}&amp;user_agent={LISTENER_USER_AGENT}</default><control type="edit" format="string"/>
         </setting>
         <setting id="network_publisher_domain" type="string" label="30186" help="30187">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
         <setting id="network_publisher_name" type="string" label="30188" help="30189">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
         <setting id="network_content_genre" type="string" label="30190" help="30191">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
         <setting id="network_content_categories" type="string" label="30192" help="30193">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
         <setting id="network_blocked_categories" type="string" label="30194" help="30195">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
         <setting id="network_max_ads" type="integer" label="30196" help="30197">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
-          <level>0</level><default>1</default>
+          <level>3</level><default>1</default>
           <constraints><minimum>1</minimum><step>1</step><maximum>5</maximum></constraints>
           <control type="spinner" format="integer"/>
         </setting>
         <setting id="network_break_seconds" type="integer" label="30198" help="30199">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
-          <level>0</level><default>0</default>
+          <level>3</level><default>0</default>
           <constraints><minimum>0</minimum><step>1</step><maximum>300</maximum></constraints>
           <control type="spinner" format="integer"/>
         </setting>
         <setting id="network_device_ip" type="string" label="30200" help="30201">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
         <setting id="network_store_url" type="string" label="30202" help="30203">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
         <setting id="network_gdpr" type="integer" label="30204" help="30205">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
-          <level>0</level><default>0</default>
+          <level>3</level><default>0</default>
           <constraints><options><option label="30210">0</option><option label="30211">1</option><option label="30212">2</option></options></constraints>
           <control type="spinner" format="string"/>
         </setting>
         <setting id="network_consent" type="string" label="30206" help="30207">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
         <setting id="network_schain" type="string" label="30208" help="30209">
           <dependencies><dependency type="enable" setting="network_ads_enabled">true</dependency></dependencies>
           <constraints><allowempty>true</allowempty></constraints>
-          <level>0</level><default></default><control type="edit" format="string"/>
+          <level>3</level><default></default><control type="edit" format="string"/>
         </setting>
       </group>
     </category>

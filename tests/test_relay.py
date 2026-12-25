@@ -43,6 +43,10 @@ def origin():
                     '#EXTINF:4.1,ordinary\nhttps://radio.example/content/103.aac\n'
                 ).encode()
                 headers['Content-Type'] = 'application/vnd.apple.mpegurl'
+            elif self.path == '/latin1-hls':
+                body = (b'#EXTM3U\n#EXT-X-TARGETDURATION:9.5\n#EXT-X-SERVER-CONTROL:CAN-SKIP-UNTIL=12.0\n'
+                        b'#EXTINF:10,Caf\xe9\tlive\n/segment \n')
+                headers['Content-Type'] = 'application/vnd.apple.mpegurl'
             elif self.path == '/empty-segment':
                 body = b''
             elif self.path == '/truncated-segment':
@@ -974,3 +978,120 @@ def test_icy_label_route_preserves_auth_origins_body_bounds_and_boolean_type(rel
     for value in (0, 1, None, 'false'):
         assert request(base + '/icy-marker/label', 'POST', json.dumps(dict(data, remember=value)), auth)[0] == 400
     assert not any(event.kind == 'icy_marker_labeled' for event in relay[2].events)
+
+
+class _Upstream:
+    status = 200
+    def __init__(self, blocks, error=None, **headers):
+        self.blocks, self.error, self.closed = list(blocks), error, False
+        self.headers = dict({'content-type': 'audio/mpeg'}, **headers)
+    def read(self, size):
+        if self.blocks:
+            return self.blocks.pop(0)
+        if self.error is not None:
+            raise self.error
+        return b''
+    def close(self):
+        self.closed = True
+
+
+def _reconnecting_relay(monkeypatch, upstreams, delays=(0, 0, 0, 0, 0), stable=0):
+    import relay as relay_module
+    from relay import RelayServer
+    from sessions import SessionManager
+    from station_resolver import ResolvedSource
+    monkeypatch.setattr(relay_module, '_RECONNECT_DELAYS', delays)
+    monkeypatch.setattr(relay_module, '_RECONNECT_STABLE', stable)
+    calls = []
+    def resolver(url, client, cancel):
+        calls.append(url)
+        upstream = upstreams[len(calls) - 1] if len(calls) <= len(upstreams) else OSError('down')
+        if isinstance(upstream, Exception):
+            raise upstream
+        return ResolvedSource(url, 'continuous', upstream, b'')
+    manager = SessionManager(resolver=resolver)
+    server = RelayServer(manager)
+    server.start()
+    session = manager.create(Station('id', 'Radio', 'http://radio.example/live', '', False))
+    return server, manager, session, calls
+
+
+def test_continuous_reconnects_after_upstream_error_and_eof_with_fresh_icy_state(monkeypatch):
+    upstreams = [
+        # Cut inside a metadata block: stale decoder state would eat 'efgh'.
+        _Upstream([b'abcd\x02Stream'], TimeoutError('stalled'), **{'icy-metaint': '4'}),
+        _Upstream([b'efgh\x00ij'], **{'icy-metaint': '4'}),
+        OSError('refused'),
+        _Upstream([b'klmn'], **{'icy-name': 'Live'}),
+        _Upstream([b'never'], **{'content-type': 'audio/aac'}),
+    ]
+    server, manager, session, calls = _reconnecting_relay(monkeypatch, upstreams)
+    try:
+        status, headers, body = request(session.playback_url)
+    finally:
+        server.close()
+    assert status == 200 and body == b'abcdefghijklmn'
+    assert len(calls) == 5 and session.cancel.is_set()
+    assert all(item.closed for item in upstreams if not isinstance(item, Exception))
+
+
+def test_continuous_gives_up_after_five_failed_reconnects(monkeypatch):
+    server, manager, session, calls = _reconnecting_relay(
+        monkeypatch, [_Upstream([b'abcd'], **{'icy-name': 'Live'})])
+    try:
+        assert request(session.playback_url)[2] == b'abcd'
+    finally:
+        server.close()
+    assert len(calls) == 6 and session.cancel.is_set()
+
+
+@pytest.mark.parametrize('stable, headers', [
+    (10, {'icy-name': 'Live'}), (0, {'content-length': '4', 'icy-name': 'Live'}), (0, {})])
+def test_continuous_does_not_reconnect_short_lived_or_fixed_length_upstream(monkeypatch, stable, headers):
+    server, manager, session, calls = _reconnecting_relay(
+        monkeypatch, [_Upstream([b'abcd'], **headers), _Upstream([b'again'])], stable=stable)
+    try:
+        assert request(session.playback_url)[2] == b'abcd'
+    finally:
+        server.close()
+    assert len(calls) == 1
+
+
+def test_metadata_trickle_does_not_count_as_stable_audio(monkeypatch):
+    class Slow(_Upstream):
+        def read(self, size):
+            if len(self.blocks) == 1:
+                time.sleep(.3)
+            return super().read(size)
+    # Four audio bytes at once, then only an unfinished metadata block after the stable period.
+    first = Slow([b'abcd', b'\x01partial'], **{'icy-metaint': '4'})
+    server, manager, session, calls = _reconnecting_relay(
+        monkeypatch, [first, _Upstream([b'again'])], stable=.15)
+    try:
+        assert request(session.playback_url)[2] == b'abcd'
+    finally:
+        server.close()
+    assert len(calls) == 1
+
+
+def test_stop_interrupts_reconnect_backoff(monkeypatch):
+    server, manager, session, calls = _reconnecting_relay(
+        monkeypatch, [_Upstream([b'abcd'], **{'icy-name': 'Live'})], delays=(30,) * 5)
+    try:
+        worker = threading.Thread(target=request, args=(session.playback_url,),
+                                  kwargs={'timeout': 5}, daemon=True)
+        worker.start()
+        time.sleep(.3)
+        assert worker.is_alive()  # Held in the backoff, not finished.
+        manager.stop(session.id)
+        worker.join(2)
+        assert not worker.is_alive() and len(calls) == 1
+    finally:
+        server.close()
+
+
+def test_hls_playlist_with_latin1_title_and_loose_syntax_is_relayed(relay, origin):
+    s = create(relay, origin, '/latin1-hls')
+    status, _, body = request(s.playback_url)
+    assert status == 200 and b'Caf\xef\xbf\xbd\tlive\n/media/' in body and not body.endswith(b' \n')
+    assert request(resource_url(s, body))[2] == origin[2]

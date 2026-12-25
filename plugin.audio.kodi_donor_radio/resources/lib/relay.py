@@ -33,6 +33,9 @@ _CONTINUATION = re.compile(r'^/continuations/([a-f0-9]{32})$')
 _RANGE = re.compile(r'^bytes=(\d{0,12})-(\d{0,12})$', re.IGNORECASE)
 _AD_RELOAD_INTERVAL = .5
 _MAX_COMPOSITION_RELOAD_FAILURES = 3
+_RECONNECT_DELAYS = (1, 2, 4, 8, 8)
+# A short-lived upstream is a finite body or a refusing origin, not a dropped stream.
+_RECONNECT_STABLE = 10
 
 
 def _client_gone(connection):
@@ -556,23 +559,26 @@ class _Handler(BaseHTTPRequestHandler):
     def _continuous(self, session):
         response = session.source.response
         self._check_encoding(response)
-        decoder = splicer = None
-        metaint = response.headers.get('icy-metaint')
-        if metaint is not None:
+        splicer = None
+        def metadata(value):
+            if splicer is not None:
+                # The boundary is the audio byte right after this block.
+                # Record it first: a diagnostics failure must not lose it.
+                splicer.observe_metadata(value, decoder.audio_position)
+            session.observe_icy_metadata(value, datetime.now(timezone.utc).isoformat(),
+                                         time.monotonic())
+        def icy_decoder(response):
+            metaint = response.headers.get('icy-metaint')
+            if metaint is None:
+                return None
             if not re.fullmatch('[0-9]{1,10}', metaint):
                 raise ValueError('Invalid ICY interval')
-            def metadata(value):
-                if splicer is not None:
-                    # The boundary is the audio byte right after this block.
-                    # Record it first: a diagnostics failure must not lose it.
-                    splicer.observe_metadata(value, decoder.audio_position)
-                session.observe_icy_metadata(value, datetime.now(timezone.utc).isoformat(),
-                                             time.monotonic())
             # A zero interval denotes an unframed audio body (no metadata).
-            if int(metaint) > 0:
-                decoder = IcyDecoder(int(metaint), metadata)
-                # Default off: None unless the guarded fixture splice is enabled.
-                splicer = session.continuous_splicer(response.headers.get('content-type', ''))
+            return IcyDecoder(int(metaint), metadata) if int(metaint) > 0 else None
+        decoder = icy_decoder(response)
+        if decoder is not None:
+            # Default off: None unless the guarded fixture splice is enabled.
+            splicer = session.continuous_splicer(response.headers.get('content-type', ''))
         self._headers(response.status, response.headers)
 
         def write_tail():
@@ -585,7 +591,13 @@ class _Handler(BaseHTTPRequestHandler):
             if tail and not session.cancel.is_set():
                 self.wfile.write(tail)
 
+        manager = self.server.relay.manager
+        def media_type(response):
+            return response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+        mime = media_type(response)
         block = session.source.initial_bytes
+        retries = len(_RECONNECT_DELAYS)  # Starts spent: no retry until this upstream proves stable.
+        connected = flowing = time.monotonic()
         try:
             while not session.cancel.is_set():
                 if block:
@@ -593,10 +605,12 @@ class _Handler(BaseHTTPRequestHandler):
                     if splicer is not None:
                         audio = splicer.feed(audio)
                     if audio:
+                        flowing = time.monotonic()  # Metadata alone is not audio.
                         self.wfile.write(audio)
+                failure = None
                 try:
                     block = response.read(CHUNK_BYTES)
-                except Exception:
+                except Exception as error:
                     # Upstream failure, not a stop or a client write failure:
                     # send the held programme tail, then report the original
                     # upstream error. A failed tail write must not replace it.
@@ -604,11 +618,51 @@ class _Handler(BaseHTTPRequestHandler):
                         write_tail()
                     except Exception:
                         pass
-                    raise
-                if not block:
+                    # A fixture splice keeps single-connection state: no reconnect.
+                    if splicer is not None or session.cancel.is_set():
+                        raise
+                    failure, block = error, b''
+                if block:
+                    continue
+                if failure is None:
                     write_tail()  # Clean EOF.
+                # Audio still arriving after the stable period, not mere connection age.
+                if flowing - connected >= _RECONNECT_STABLE:
+                    retries = 0
+                source = None
+                # A finite file must not replay: a declared length never reconnects,
+                # and a clean end does only for a stream that announced itself as ICY.
+                live = failure is not None or any(str(name).lower().startswith('icy-')
+                                                  for name in response.headers)
+                while (live and splicer is None and 'content-length' not in response.headers
+                       and source is None and retries < len(_RECONNECT_DELAYS)
+                       and not _client_gone(self.connection)
+                       and not session.cancel.wait(_RECONNECT_DELAYS[retries])):
+                    retries += 1
+                    try:
+                        # The resolver repeats the first connection's policy checks.
+                        source = manager.resolver(session.station.url, manager.client, session.cancel)
+                    except Exception as error:
+                        failure = error
+                if source is None:
+                    if failure is not None:
+                        raise failure
                     break
+                if source.response is None:
+                    break  # The station now serves a playlist.
+                response.close()
+                response = source.response
+                session.source = source  # Stop must close the live upstream.
+                if media_type(response) != mime:
+                    break
+                self._check_encoding(response)
+                if decoder is not None:
+                    decoder.finish()
+                decoder = icy_decoder(response)
+                block, connected = source.initial_bytes, time.monotonic()
+                flowing = connected
         finally:
+            response.close()
             if decoder is not None:
                 decoder.finish()
             if splicer is not None:
@@ -644,7 +698,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _observe_playlist(self, session, resource, response):
         body = read_bounded(response, BODY_BYTES)
-        playlist = parse_playlist(body.decode('utf-8-sig'), response.final_url)
+        # Titles are often Latin-1; a bad byte must not make the station unplayable.
+        playlist = parse_playlist(body.decode('utf-8-sig', errors='replace'), response.final_url)
         if playlist.segments:
             # A backwards window that still overlaps is not a restart.
             if (resource.first_sequence is not None

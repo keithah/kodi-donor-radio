@@ -8,8 +8,8 @@ Optional diagnostics record ICY metadata and explicit HLS cue evidence. Opt-in V
 restricted to configured loopback HLS fixtures. A separate, opt-in network
 pre-roll plays MP3 ads from a configured VAST tag (Live365 Audience Network)
 before Radio Browser stations and fires their tracking from observed Kodi
-player time; it is off by default and currently points at the partner's
-development test zone. Experimental fixture success beacons require a qualified
+player time; it is off by default and its default tag is the partner's
+production pre-roll zone. Experimental fixture success beacons require a qualified
 controlled fixture launch. Neither path is production-validated or billable yet.
 
 **Earlier playback validation: Kodi 21.3 Omega on macOS ARM64**, including MP3, AAC,
@@ -121,27 +121,30 @@ See [the live GUI follow-up](docs/testing.md#live-gui-follow-up--2026-10-24).
 ## Network pre-roll (Live365 VAST)
 
 Turn on **Settings → Network pre-roll ads → Play a network pre-roll before
-stations**. The default tag is the always-on development zone
-`https://ssp.audiocdn.com/vast/tag?zoneId=ortb-test-zone&position=pre`. It
-usually returns ads but sometimes returns none, so a station can start without
-a pre-roll even when the tag is correct. A production zone, agreement and
-partner validation are required before going live, and production will not fill
-every request either.
+stations**. The default tag is the production pre-roll zone; its `{NAME}` fields are filled
+from the station and settings, or dropped when unknown. For testing, set the tag
+to the always-on development zone
+`https://ssp.audiocdn.com/vast/tag?zoneId=ortb-test-zone&position=pre`. Neither
+zone fills every request, so a station can start without a pre-roll even when
+the tag is correct. Partner validation of the request data is still required
+before going live.
 
 When a Radio Browser station is chosen, the service requests the tag, keeps the
 returned MP3 creatives in memory, and gives Kodi a loopback
 `/network-ads/<token>.mp3` URL. After each creative ends naturally the next one
 plays, then the station. No fill, a VAST/transport error, or a bad creative plays
 the station directly, and a creative Kodi cannot play is skipped. Stopping during
-an ad stops; the station does not start. Preparing a break has a 30 s budget for
-the tag and all downloads, at most two breaks prepare at once, and finished
+an ad stops; the station does not start. Preparing a break has a 10 s budget for
+the tag and all downloads, a pre-roll plays at most once every five minutes, at most two breaks prepare at once, and finished
 creatives are dropped from memory. The service keeps about 8 creatives; the
 pod that is playing is never dropped, so a new pod that arrives during it can
 briefly push the total above 8.
 
 Every parameter in the partner's integration guide that applies to a radio app is
 sent, URL encoded. Values already present in the configured tag are never
-overridden.
+overridden, except `{NAME}` or `%%NAME%%` placeholders: those are filled from the table below
+or dropped. When the tag asks for them, `ip` (same rule as `X-Device-IP`) and
+`user_agent` are also sent as query fields.
 
 | Sent | Source |
 | --- | --- |
@@ -161,8 +164,8 @@ Podcast and out-of-home parameters do not apply.
 
 Tracking: Impression and `start` fire when the player clock first advances; the
 quartiles fire on the first 250 ms service sample at or after 25/50/75% of the
-VAST duration; `complete` fires when Kodi ends the creative naturally after all
-quartiles, ending between 1.5 s before the declared duration and 10% + 1.5 s
+measured MP3 length (the VAST duration when it cannot be measured); `complete` fires when Kodi ends the creative naturally after all
+quartiles, ending between 1.5 s before that length and 10% + 1.5 s
 after it. A Kodi seek, a forward jump or a backward jump stops further events for
 that creative, and a chained creative that has not started within 10 s is
 skipped. Stop or error never sends later events; a

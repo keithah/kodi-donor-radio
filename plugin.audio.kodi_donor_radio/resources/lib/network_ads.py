@@ -10,7 +10,7 @@ Fetching or caching a creative never counts as an impression. A user stop,
 playback error or forward seek never produces later quartile/complete events,
 and each event is dispatched at most once.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 import ipaddress
 import math
@@ -44,9 +44,11 @@ _MAX_DURATION = 180
 _RETAIN_SECONDS = 15 * 60
 _MAX_RETAINED = 8
 _MAX_RETAINED_BYTES = 32 * 1024 * 1024
-_PREPARE_SECONDS = 30.0  # Below the plugin's 35 s control timeout.
+_PREPARE_SECONDS = 10.0  # Longest silence before the station; VAST chain plus creatives.
+_MIN_AD_INTERVAL = 300.0  # Seconds between pre-rolls that actually started.
 _MAX_PREPARING = 2
 _MEDIA_TYPES = ('audio/mpeg', 'audio/mp3', 'audio/x-mpeg')
+_PLACEHOLDER = re.compile(r'\{\w+\}|%%\w+%%')
 _DURATION = re.compile(r'^(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?$')
 _MACRO = re.compile(r'\[([A-Za-z][A-Za-z0-9_]*)\]|%5[Bb]([A-Za-z][A-Za-z0-9_]*)%5[Dd]')
 _TOKEN = re.compile(r'^[0-9a-f]{48}$')
@@ -106,7 +108,7 @@ class NetworkAd:
 
 
 def validate_tag_url(value):
-    """Return a normalized HTTPS tag URL with zoneId and position, else raise."""
+    """Return a normalized HTTPS tag URL with a valid position, else raise."""
     value = (value or '').strip()
     parts = urlsplit(value)
     params = dict(parse_qsl(parts.query, keep_blank_values=True))
@@ -115,7 +117,7 @@ def validate_tag_url(value):
     except ValueError:
         raise ValueError('Invalid network VAST tag') from None
     if (parts.scheme != 'https' or port == 0 or not parts.hostname or parts.username or parts.password
-            or parts.fragment or len(value) > _MAX_URL or not params.get('zoneId')
+            or parts.fragment or len(value) > _MAX_URL
             or params.get('position', 'pre') not in ('pre', 'mid', 'post')
             or any(ord(char) < 33 or ord(char) == 127 for char in value)):
         raise ValueError('Invalid network VAST tag')
@@ -158,13 +160,26 @@ def build_request(config, station, position='pre'):
     """Return (tag URL, headers) carrying every guide parameter we can supply.
 
     Values already present in the configured tag (zoneId, publisher_domain...)
-    win over derived ones, so a partner-provided tag is never rewritten.
+    win over derived ones. A {NAME} or %%NAME%% value is a field the partner
+    asks the player to fill: it is replaced by the derived value or dropped.
     """
     base = validate_tag_url(config.tag_url)
-    parts = urlsplit(base)
+    # Macros are filled in the tag itself, before station-derived text is added.
+    parts = urlsplit(expand_macros(base))
     # A tag gdpr other than 0 or 1 is dropped so the configured value is sent.
-    pairs = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
-             if key != 'gdpr' or value in ('0', '1')]
+    # %%NAME%% becomes {NAME} first: decoding would read a name like %%DEVICE_IP%% as the byte %DE.
+    raw = parse_qsl(re.sub(r'%%(\w+)%%', r'{\1}', parts.query), keep_blank_values=True)
+    # A partner tag marks fields for the player to fill as {NAME}; they are
+    # filled below from what we know, or dropped, and never sent literally.
+    pairs = [(key, value) for key, value in raw
+             if not _PLACEHOLDER.fullmatch(value) and (key != 'gdpr' or value in ('0', '1'))]
+    asked = {key for key, _value in raw} - {key for key, _value in pairs}
+    device_ip = config.device_ip.strip() or detect_device_ipv4()
+    try:
+        if ipaddress.ip_address(device_ip).version != 4:
+            device_ip = ''
+    except ValueError:
+        device_ip = ''
     present = {key for key, _value in pairs}
     # A valid gdpr in the tag decides consent; any gdpr=1 counts, so a server
     # reading either copy of a duplicated key never sees gdpr=1 without it.
@@ -188,17 +203,15 @@ def build_request(config, station, position='pre'):
         ('gdpr', config.gdpr if config.gdpr in ('0', '1') else ''),
         ('consent', config.consent.strip() if effective_gdpr == '1' else ''),
         ('schain', config.schain.strip()),
+        ('ip', device_ip if 'ip' in asked else ''),
+        ('user_agent', config.user_agent[:512] if 'user_agent' in asked else ''),
     )
     pairs.extend((key, value) for key, value in derived if value and key not in present)
     url = urlunsplit((parts.scheme, parts.netloc, parts.path,
                       urlencode(pairs, quote_via=quote), ''))
     headers = {'Accept': 'application/xml, text/xml'}
-    device_ip = config.device_ip.strip() or detect_device_ipv4()
-    try:
-        if device_ip and ipaddress.ip_address(device_ip).version == 4:
-            headers['X-Device-IP'] = device_ip
-    except ValueError:
-        pass
+    if device_ip:
+        headers['X-Device-IP'] = device_ip
     if config.user_agent:
         headers['X-Device-User-Agent'] = config.user_agent[:512]
         headers['User-Agent'] = config.user_agent[:512]
@@ -243,7 +256,7 @@ def _text(element):
 
 
 def _url(value, base):
-    value = (value or '').strip()
+    value = (value or '').strip().replace(' ', '%20')
     if not value or len(value) > _MAX_URL:
         return None
     try:
@@ -349,7 +362,7 @@ def _collect(container, base, linears=True):
 
 class NetworkVastResolver:
     """Resolve an ad pod of InLine audio ads, following bounded Wrapper chains."""
-    def __init__(self, client, timeout=8):
+    def __init__(self, client, timeout=7):  # Wrapper chains need room; prepare caps the total.
         self.client, self.timeout = client, timeout
 
     def _fetch(self, url, headers, cancel, deadline):
@@ -379,6 +392,9 @@ class NetworkVastResolver:
         if root is None:
             return []
         ads = _children(root, 'Ad')
+        no_ad = [u for e in _children(root, 'Error') if (u := _url(_text(e), base))]
+        if not ads and no_ad:
+            raise NetworkAdError(303, 'VAST returned no ad', no_ad)
         # ASCII digits only: str.isdigit() accepts characters int() rejects.
         pod = sorted((a for a in ads if re.fullmatch(r'[0-9]{1,18}', a.attrib.get('sequence', ''))),
                      key=lambda a: int(a.attrib['sequence']))
@@ -411,6 +427,7 @@ class NetworkVastResolver:
             target = _url(_text(_one(wrapper, 'VASTAdTagURI')), base)
             if target is None:
                 raise NetworkAdError(301, 'Invalid wrapper URI', errors)
+            target = expand_macros(target)
             # Device-identifying headers belong to the tag origin; a wrapper
             # on another origin does not receive them. (Compared to the
             # original tag URL, not the previous hop: a redirect may already
@@ -463,14 +480,30 @@ class NetworkVastResolver:
         raise NetworkAdError(201, 'VAST ad has no Linear creative', errors)
 
 
-def looks_like_mp3(data):
+def _audio_start(data):
     if data[:3] == b'ID3' and len(data) > 10:
         size = 0
         for byte in data[6:10]:
             size = (size << 7) | (byte & 0x7f)
-        offset = 10 + size + (10 if data[5] & 0x10 else 0)
-    else:
-        offset = 0
+        return 10 + size + (10 if data[5] & 0x10 else 0)
+    return 0
+
+
+def mp3_seconds(data):
+    """Playing time from counted frames; None unless frames run to the end."""
+    offset = _audio_start(data)
+    index = next((i for i in range(offset, min(len(data) - 5, offset + 4096))
+                  if parse_mp3_header(data, i)), len(data))
+    seconds = 0.0
+    while (header := parse_mp3_header(data, index)) is not None:
+        seconds += header.samples / header.sample_rate
+        index = min(index + header.length, len(data))
+    # Anything longer than an ID3v1 tag left over means the count is not the file.
+    return seconds if seconds and len(data) - index <= 128 else None
+
+
+def looks_like_mp3(data):
+    offset = _audio_start(data)
     # Require a fully parseable MPEG audio header with a complete first
     # frame and a matching sync at the next frame boundary (or an exact
     # single-frame file); a stray sync-looking byte pair is not an MP3.
@@ -569,6 +602,7 @@ class NetworkAdService:
         self._closing = threading.Event()
         self.current_selection = None  # Callable: the session manager's selection count.
         self._first = None  # (token, prepared_at) of the newest break.
+        self._last_played = None  # Clock time ad audio last played.
         self._beacons = _Beacons(client, self._emit)
 
     def _emit(self, details):
@@ -604,6 +638,9 @@ class NetworkAdService:
         config = self.config
         if not config.enabled or self._closing.is_set():
             return []
+        if self._last_played is not None and self.clock() - self._last_played < _MIN_AD_INTERVAL:
+            self._emit({'event': 'vast_capped', 'station': station.uuid})
+            return []
         cancel = self._closing if cancel is None else _CancelOrStop(cancel, self._closing)
         if not self._preparing.acquire(blocking=False):
             self._emit({'event': 'vast_busy', 'station': station.uuid})
@@ -638,13 +675,19 @@ class NetworkAdService:
                 if time.monotonic() >= deadline:
                     raise TimeoutError('Pre-roll budget spent')
                 with self.client.open(ad.media_url, media_headers, cancel,
-                                      deadline=min(deadline, time.monotonic() + 15),
+                                      deadline=deadline,
                                       https_only=True) as response:
                     if response.status != 200:
                         raise NetworkAdError(401, 'Creative unavailable')
                     data = read_bounded(response, _MAX_MEDIA)
                 if not looks_like_mp3(data):
                     raise NetworkAdError(403, 'Creative is not MP3')
+                measured = mp3_seconds(data)
+                if measured is not None:
+                    if measured > _MAX_DURATION + .05:  # Summed frame times round up slightly.
+                        raise NetworkAdError(202, 'Creative too long')
+                    # Quartiles and complete follow the real file, not the declared Duration.
+                    ad = replace(ad, duration_seconds=measured)
                 if prepared_bytes + len(data) > _MAX_RETAINED_BYTES:
                     # Pod truncated at the retained-bytes budget: a local
                     # policy decision after a successful download, so it is
@@ -819,6 +862,8 @@ class NetworkAdService:
                 if position - item.last_position > allowed or position < item.last_position - 1.0:
                     item.tainted = True
             item.last_position, item.last_wall = position, now
+            if position > 0:
+                self._last_played = now  # Counts for the cap even when a seek stops the beacons.
             if item.tainted:
                 return
             item.max_position = max(item.max_position, position)
