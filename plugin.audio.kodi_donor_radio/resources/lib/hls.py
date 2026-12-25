@@ -80,7 +80,7 @@ class Playlist:
 
 _UNSUPPORTED = frozenset({
     'EXT-X-SESSION-KEY', 'EXT-X-PART', 'EXT-X-PART-INF',
-    'EXT-X-PRELOAD-HINT', 'EXT-X-SERVER-CONTROL', 'EXT-X-SKIP',
+    'EXT-X-PRELOAD-HINT', 'EXT-X-SKIP',
     'EXT-X-RENDITION-REPORT', 'EXT-X-CONTENT-STEERING', 'EXT-X-DEFINE',
 })
 _MASTER = frozenset({'EXT-X-MEDIA', 'EXT-X-STREAM-INF', 'EXT-X-I-FRAME-STREAM-INF', 'EXT-X-SESSION-DATA'})
@@ -166,9 +166,12 @@ def _attributes(value):
             raise InvalidPlaylist('Empty attribute')
         attrs[key], spans[key] = decoded, (start, end, quoted)
         if i < len(value):
-            if value[i] != ',' or i + 1 == len(value):
+            if value[i] != ',':
                 raise InvalidPlaylist('Malformed attribute separator')
             i += 1
+            # Real packagers emit ", " separators and a trailing comma.
+            while i < len(value) and value[i] == ' ':
+                i += 1
     if not attrs:
         raise InvalidPlaylist('Missing attributes')
     return attrs, spans
@@ -256,7 +259,7 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
     """
     if len(text.encode('utf-8')) > BODY_BYTES:
         raise InvalidPlaylist('Playlist exceeds size limit')
-    if (any(ord(c) < 32 and c not in '\r\n' for c in text) or '\ufeff' in text
+    if (any(ord(c) < 32 and c not in '\t\r\n' for c in text) or '\ufeff' in text
             or re.search(r'\r(?!\n)', text)):
         raise InvalidPlaylist('Invalid playlist characters')
     # HLS uses LF or CRLF line endings. str.splitlines() also treats Unicode
@@ -275,7 +278,7 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
     pending_range, previous_ranged_url = None, None
     master, media, seen = False, False, set()
     for index, raw in enumerate(lines[1:], 1):
-        line = raw.rstrip('\r\n')
+        line = raw.rstrip()  # Players ignore trailing whitespace.
         if not line:
             continue
         if not line.startswith('#'):
@@ -298,7 +301,8 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
                 pending_adswizz_context = False
             else:
                 raise InvalidPlaylist('URI without segment or variant declaration')
-            refs.append(UriReference(index, 0, len(line), url, kind))
+            # The span covers trailing whitespace so the rewritten line is clean.
+            refs.append(UriReference(index, 0, len(raw.rstrip('\r\n')), url, kind))
             continue
         if not line.startswith('#EXT'):
             continue
@@ -312,23 +316,23 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
             raise InvalidPlaylist('Unexpected flag value')
         master = master or tag in _MASTER
         media = media or tag in _MEDIA
-        attrs, spans = {}, {}
-        if tag in _ATTR_TAGS:
+        attrs, spans, bad_cue = {}, {}, False
+        if tag == 'EXT-X-DATERANGE' or (tag in ('EXT-X-CUE-OUT', 'EXT-X-CUE-OUT-CONT') and '=' in value):
+            # A malformed cue is no cue; it must not make the station unplayable.
+            try:
+                attrs, spans = _attributes(value)
+            except InvalidPlaylist:
+                bad_cue = True
+        elif tag in _ATTR_TAGS:
             attrs, spans = _attributes(value)
         elif tag == 'EXT-X-CUE-OUT':
-            if '=' in value:
-                attrs = _attributes(value)[0]
-            else:
-                if _URI_ATTR_VALUE.search(value):
-                    raise UnsupportedPlaylist('Unsupported URI-bearing cue')
-                attrs = {'DURATION': value} if value else {}
+            if _URI_ATTR_VALUE.search(value):
+                raise UnsupportedPlaylist('Unsupported URI-bearing cue')
+            attrs = {'DURATION': value} if value else {}
         elif tag == 'EXT-X-CUE-OUT-CONT':
-            if '=' in value:
-                attrs = _attributes(value)[0]
-            else:
-                if _has_uri_assignment(value) or _URI_ATTR_VALUE.search(value):
-                    raise UnsupportedPlaylist('Unsupported URI-bearing cue')
-                attrs = {'RAW': value}
+            if _has_uri_assignment(value) or _URI_ATTR_VALUE.search(value):
+                raise UnsupportedPlaylist('Unsupported URI-bearing cue')
+            attrs = {'RAW': value}
         allowed_uri = 'URI' if tag in ('EXT-X-MEDIA', 'EXT-X-MAP', 'EXT-X-I-FRAME-STREAM-INF') else None
         if attrs:
             for key, attr_value in attrs.items():
@@ -337,8 +341,9 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
                         (key != allowed_uri and _URI_ANY_KEY.search(key) and
                          _URI_ATTR_VALUE.search(attr_value))):
                     raise UnsupportedPlaylist('Unsupported URI-bearing attribute')
-        elif tag not in _MEDIA and tag not in ('EXT-X-VERSION', 'EXT-X-INDEPENDENT-SEGMENTS'):
-            if _has_uri_assignment(value) or _URI_VALUE.search(value):
+        elif bad_cue or (tag not in _MEDIA and tag not in ('EXT-X-VERSION', 'EXT-X-INDEPENDENT-SEGMENTS')):
+            if (_has_uri_assignment(value) or _URI_VALUE.search(value)
+                    or (bad_cue and re.search('X-ASSET-(?:LIST|URI)', value, re.I))):
                 raise UnsupportedPlaylist('Unsupported URI-bearing tag')
         if master and media:
             raise InvalidPlaylist('Mixed master and media tags')
@@ -363,9 +368,9 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
                 raise InvalidPlaylist('Map byte range must be quoted')
             _byte_range(attrs['BYTERANGE'])
         elif tag == 'EXTINF':
-            if pending_duration is not None or ',' not in value:
+            if pending_duration is not None:
                 raise InvalidPlaylist('Malformed segment duration')
-            pending_duration, title = value.split(',', 1)
+            pending_duration, _, title = value.partition(',')
             pending_duration = _duration(pending_duration)
             pending_adswizz_context = _ADSWIZZ_CONTEXT.search(title) is not None
         elif tag == 'EXT-X-STREAM-INF':
@@ -377,10 +382,14 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
             if tag in seen or (segments and tag != 'EXT-X-VERSION'):
                 raise InvalidPlaylist('Repeated or late playlist header')
             seen.add(tag)
-            number = _integer(value, tag in ('EXT-X-TARGETDURATION', 'EXT-X-VERSION'))
             if tag == 'EXT-X-TARGETDURATION':
-                target = float(number)
-            elif tag == 'EXT-X-MEDIA-SEQUENCE':
+                # Some packagers write a decimal; the specified integer is its ceiling.
+                target = float(math.ceil(_duration(value)))
+                if not target:
+                    raise InvalidPlaylist('Expected positive integer')
+                continue
+            number = _integer(value, tag == 'EXT-X-VERSION')
+            if tag == 'EXT-X-MEDIA-SEQUENCE':
                 if cues:
                     raise InvalidPlaylist('Sequence must precede cues')
                 sequence = number
@@ -402,7 +411,7 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
                 parse_iso_datetime(value)
             except ValueError as error:
                 raise InvalidPlaylist('Invalid program date time') from error
-        if tag in ('EXT-X-DATERANGE', 'EXT-X-CUE-OUT', 'EXT-X-CUE-OUT-CONT', 'EXT-X-CUE-IN'):
+        if not bad_cue and tag in ('EXT-X-DATERANGE', 'EXT-X-CUE-OUT', 'EXT-X-CUE-OUT-CONT', 'EXT-X-CUE-IN'):
             cues.append(CueObservation(tag, attrs, sequence + len(segments), disc,
                                        None if tag == 'EXT-X-DATERANGE' else position))
     if pending_duration is not None or pending_variant or pending_range is not None:
