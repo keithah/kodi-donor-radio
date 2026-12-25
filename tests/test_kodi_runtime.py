@@ -3628,3 +3628,14 @@ def test_a_playlist_api_error_does_not_break_the_ad_start(kodi, monkeypatch):
     player.file = ad['url']; player.playing = True; player.onAVStarted()
     svc.close()
     assert player.network_token == ad['token']
+
+
+def test_start_that_still_fails_after_a_settings_edit_notifies_again(kodi):
+    runtime, state, profile = kodi
+    state.settings.update(test_mode=True, test_origin='http://private.example')
+    def action(monitor):
+        monitor.settings_changed = state.waits == 1  # One edit, still invalid.
+        state.abort = state.waits >= 4
+    state.action = action
+    runtime.run_service()
+    assert state.notifications == [('localized-30000', 'localized-30014', 'error', 5000)] * 2

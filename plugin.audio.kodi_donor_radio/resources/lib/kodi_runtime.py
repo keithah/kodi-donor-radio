@@ -1869,14 +1869,14 @@ def run_service():
         server, descriptor, player, network_ads = None, None, None, None
         tick_failed = set()  # Error types already logged, so a repeat does not flood the log.
         try:
-            monitor.ad_changed = False
+            # Cleared before anything can fail, so a failed start waits instead of spinning.
+            monitor.ad_changed = monitor.settings_changed = False
             profile = _private_profile(profile_path())
             try:
                 CreativeCache.cleanup_abandoned(profile)
             except (OSError, ValueError):
                 # Stale ad-cache cleanup must not prevent ordinary radio playback.
                 pass
-            monitor.settings_changed = False
             try:
                 config = ad_settings()
             except ValueError:

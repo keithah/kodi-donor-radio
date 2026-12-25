@@ -683,7 +683,7 @@ class NetworkAdService:
                     raise NetworkAdError(403, 'Creative is not MP3')
                 measured = mp3_seconds(data)
                 if measured is not None:
-                    if measured > _MAX_DURATION:
+                    if measured > _MAX_DURATION + .05:  # Summed frame times round up slightly.
                         raise NetworkAdError(202, 'Creative too long')
                     # Quartiles and complete follow the real file, not the declared Duration.
                     ad = replace(ad, duration_seconds=measured)

@@ -597,10 +597,11 @@ class _Handler(BaseHTTPRequestHandler):
         mime = media_type(response)
         block = session.source.initial_bytes
         retries = len(_RECONNECT_DELAYS)  # Starts spent: no retry until this upstream proves stable.
-        connected = time.monotonic()
+        connected = flowing = time.monotonic()
         try:
             while not session.cancel.is_set():
                 if block:
+                    flowing = time.monotonic()
                     audio = decoder.feed(block) if decoder is not None else block
                     if splicer is not None:
                         audio = splicer.feed(audio)
@@ -625,7 +626,8 @@ class _Handler(BaseHTTPRequestHandler):
                     continue
                 if failure is None:
                     write_tail()  # Clean EOF.
-                if time.monotonic() - connected >= _RECONNECT_STABLE:
+                # Audio still arriving after the stable period, not mere connection age.
+                if flowing - connected >= _RECONNECT_STABLE:
                     retries = 0
                 source = None
                 # A finite file must not replay: a declared length never reconnects,
@@ -658,6 +660,7 @@ class _Handler(BaseHTTPRequestHandler):
                     decoder.finish()
                 decoder = icy_decoder(response)
                 block, connected = source.initial_bytes, time.monotonic()
+                flowing = connected
         finally:
             response.close()
             if decoder is not None:
