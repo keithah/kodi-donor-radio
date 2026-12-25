@@ -160,17 +160,19 @@ def build_request(config, station, position='pre'):
     """Return (tag URL, headers) carrying every guide parameter we can supply.
 
     Values already present in the configured tag (zoneId, publisher_domain...)
-    win over derived ones, so a partner-provided tag is never rewritten.
+    win over derived ones. A {NAME} or %%NAME%% value is a field the partner
+    asks the player to fill: it is replaced by the derived value or dropped.
     """
     base = validate_tag_url(config.tag_url)
-    parts = urlsplit(base)
+    # Macros are filled in the tag itself, before station-derived text is added.
+    parts = urlsplit(expand_macros(base))
     # A tag gdpr other than 0 or 1 is dropped so the configured value is sent.
     raw = parse_qsl(parts.query, keep_blank_values=True)
     # A partner tag marks fields for the player to fill as {NAME}; they are
     # filled below from what we know, or dropped, and never sent literally.
-    asked = {key for key, value in raw if _PLACEHOLDER.fullmatch(value)}
     pairs = [(key, value) for key, value in raw
-             if key not in asked and (key != 'gdpr' or value in ('0', '1'))]
+             if not _PLACEHOLDER.fullmatch(value) and (key != 'gdpr' or value in ('0', '1'))]
+    asked = {key for key, _value in raw} - {key for key, _value in pairs}
     device_ip = config.device_ip.strip() or detect_device_ipv4()
     try:
         if ipaddress.ip_address(device_ip).version != 4:
@@ -204,9 +206,8 @@ def build_request(config, station, position='pre'):
         ('user_agent', config.user_agent[:512] if 'user_agent' in asked else ''),
     )
     pairs.extend((key, value) for key, value in derived if value and key not in present)
-    # Expanded after encoding: urlencode turns [MACRO] into %5BMACRO%5D.
-    url = expand_macros(urlunsplit((parts.scheme, parts.netloc, parts.path,
-                                    urlencode(pairs, quote_via=quote), '')))
+    url = urlunsplit((parts.scheme, parts.netloc, parts.path,
+                      urlencode(pairs, quote_via=quote), ''))
     headers = {'Accept': 'application/xml, text/xml'}
     if device_ip:
         headers['X-Device-IP'] = device_ip

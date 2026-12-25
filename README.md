@@ -134,15 +134,17 @@ returned MP3 creatives in memory, and gives Kodi a loopback
 `/network-ads/<token>.mp3` URL. After each creative ends naturally the next one
 plays, then the station. No fill, a VAST/transport error, or a bad creative plays
 the station directly, and a creative Kodi cannot play is skipped. Stopping during
-an ad stops; the station does not start. Preparing a break has a 30 s budget for
-the tag and all downloads, at most two breaks prepare at once, and finished
+an ad stops; the station does not start. Preparing a break has a 10 s budget for
+the tag and all downloads, a pre-roll plays at most once every five minutes, at most two breaks prepare at once, and finished
 creatives are dropped from memory. The service keeps about 8 creatives; the
 pod that is playing is never dropped, so a new pod that arrives during it can
 briefly push the total above 8.
 
 Every parameter in the partner's integration guide that applies to a radio app is
 sent, URL encoded. Values already present in the configured tag are never
-overridden.
+overridden, except `{NAME}` placeholders: those are filled from the table below
+or dropped. When the tag asks for them, `ip` (same rule as `X-Device-IP`) and
+`user_agent` are also sent as query fields.
 
 | Sent | Source |
 | --- | --- |
@@ -162,8 +164,8 @@ Podcast and out-of-home parameters do not apply.
 
 Tracking: Impression and `start` fire when the player clock first advances; the
 quartiles fire on the first 250 ms service sample at or after 25/50/75% of the
-VAST duration; `complete` fires when Kodi ends the creative naturally after all
-quartiles, ending between 1.5 s before the declared duration and 10% + 1.5 s
+measured MP3 length (the VAST duration when it cannot be measured); `complete` fires when Kodi ends the creative naturally after all
+quartiles, ending between 1.5 s before that length and 10% + 1.5 s
 after it. A Kodi seek, a forward jump or a backward jump stops further events for
 that creative, and a chained creative that has not started within 10 s is
 skipped. Stop or error never sends later events; a

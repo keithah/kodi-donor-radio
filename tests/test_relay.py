@@ -1022,7 +1022,7 @@ def test_continuous_reconnects_after_upstream_error_and_eof_with_fresh_icy_state
         _Upstream([b'abcd\x02Stream'], TimeoutError('stalled'), **{'icy-metaint': '4'}),
         _Upstream([b'efgh\x00ij'], **{'icy-metaint': '4'}),
         OSError('refused'),
-        _Upstream([b'klmn']),
+        _Upstream([b'klmn'], **{'icy-name': 'Live'}),
         _Upstream([b'never'], **{'content-type': 'audio/aac'}),
     ]
     server, manager, session, calls = _reconnecting_relay(monkeypatch, upstreams)
@@ -1036,7 +1036,8 @@ def test_continuous_reconnects_after_upstream_error_and_eof_with_fresh_icy_state
 
 
 def test_continuous_gives_up_after_five_failed_reconnects(monkeypatch):
-    server, manager, session, calls = _reconnecting_relay(monkeypatch, [_Upstream([b'abcd'])])
+    server, manager, session, calls = _reconnecting_relay(
+        monkeypatch, [_Upstream([b'abcd'], **{'icy-name': 'Live'})])
     try:
         assert request(session.playback_url)[2] == b'abcd'
     finally:
@@ -1044,7 +1045,7 @@ def test_continuous_gives_up_after_five_failed_reconnects(monkeypatch):
     assert len(calls) == 6 and session.cancel.is_set()
 
 
-@pytest.mark.parametrize('stable, headers', [(10, {}), (0, {'content-length': '4'})])
+@pytest.mark.parametrize('stable, headers', [(10, {}), (0, {'content-length': '4'}), (0, {})])
 def test_continuous_does_not_reconnect_short_lived_or_fixed_length_upstream(monkeypatch, stable, headers):
     server, manager, session, calls = _reconnecting_relay(
         monkeypatch, [_Upstream([b'abcd'], **headers), _Upstream([b'again'])], stable=stable)

@@ -278,7 +278,7 @@ def parse_playlist(text: str, final_url: str) -> Playlist:
     pending_range, previous_ranged_url = None, None
     master, media, seen = False, False, set()
     for index, raw in enumerate(lines[1:], 1):
-        line = raw.rstrip()  # Players ignore trailing whitespace.
+        line = raw.rstrip(' \t\r\n')  # Players ignore trailing spaces and tabs.
         if not line:
             continue
         if not line.startswith('#'):

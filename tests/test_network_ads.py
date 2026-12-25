@@ -1066,3 +1066,26 @@ def test_partner_placeholders_are_filled_or_dropped_never_sent_literally():
     # ip and user_agent are query fields only when the partner's tag asks for them.
     plain = dict(parse_qsl(urlsplit(build_request(config(), STATION)[0]).query))
     assert 'ip' not in plain and 'user_agent' not in plain
+
+
+def test_literal_tag_value_survives_a_placeholder_on_the_same_key():
+    url = build_request(config(tag_url=TEST_TAG + '&gdpr={GDPR}&gdpr=1', gdpr='0', consent='abc'), STATION)[0]
+    assert parse_qs(urlsplit(url).query)['gdpr'] == ['1'] and 'consent=abc' in url
+
+
+def test_unmeasurable_mp3_keeps_the_declared_duration():
+    # A long trailing tag: frames do not run to the end, so the count is not trusted.
+    svc, client, clock, events = service(inline('a', '1'), media=REAL_20S + b'\0' * 200)
+    [item] = svc.prepare(STATION, threading.Event())
+    assert item['duration'] == 30
+    play(svc, clock, item['token'], 30)
+    svc.finish(item['token'], 'ended')
+    assert 'https://t.example/e?e=complete' in beacons(svc, client)
+    svc.close()
+
+
+def test_macro_like_station_text_is_not_rewritten():
+    station = Station('u', '[TIMESTAMP] FM', 'http://example.com/s', 'MP3', False)
+    url = build_request(config(tag_url=TEST_TAG + '&cb=[CACHEBUSTING]'), station)[0]
+    query = parse_qs(urlsplit(url).query)
+    assert query['publisher_name'] == ['[TIMESTAMP] FM'] and query['cb'][0].isdigit()

@@ -1867,7 +1867,7 @@ def run_service():
     start_failed = False
     while not monitor.abortRequested():
         server, descriptor, player, network_ads = None, None, None, None
-        tick_failed = False
+        tick_failed = set()  # Error types already logged, so a repeat does not flood the log.
         try:
             monitor.ad_changed = False
             profile = _private_profile(profile_path())
@@ -1905,19 +1905,20 @@ def run_service():
                         # An incomplete edit must not retire the playing session.
                         pass
                     _load_network_ads(network_ads)
-                try:
+                def hold_paused_session():
                     # Only relay requests refresh a session, and a paused item makes
                     # none, so idleness cannot retire what Kodi still holds.
                     manager.idle_timeout = (float('inf') if player.owned is not None
                                             and player.isPlaying() else idle_timeout)
-                    manager.expire()
-                    player.sample_ads()
-                except (OSError, ValueError):
-                    raise
-                except Exception as error:
-                    if not tick_failed:
-                        tick_failed = True
-                        xbmc.log('Radio service tick failed: %s' % type(error).__name__, xbmc.LOGERROR)
+                # Each step runs alone: one failing must not stop ad tracking or playback.
+                for step in (hold_paused_session, manager.expire, player.sample_ads):
+                    try:
+                        step()
+                    except Exception as error:
+                        name = type(error).__name__
+                        if name not in tick_failed:
+                            tick_failed.add(name)
+                            xbmc.log('Radio service tick failed: %s' % name, xbmc.LOGERROR)
                 if monitor.waitForAbort(.25): break
         except (OSError, ValueError):
             if not start_failed:

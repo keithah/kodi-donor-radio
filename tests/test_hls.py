@@ -520,3 +520,9 @@ def test_lenient_syntax_still_rejects_broken_playlists(text):
     from hls import InvalidPlaylist
     with pytest.raises(InvalidPlaylist):
         parse(text)
+
+
+def test_unicode_whitespace_line_is_not_skipped_as_blank():
+    from hls import InvalidPlaylist
+    with pytest.raises(InvalidPlaylist):
+        parse('#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\n\xa0\na.ts\n')

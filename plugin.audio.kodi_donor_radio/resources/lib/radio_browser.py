@@ -27,7 +27,11 @@ def discover_mirrors(cancel=None, timeout=5):
 
 def _lookup_mirrors(cancel, deadline):
     names = set()
-    for record in socket.getaddrinfo('all.api.radio-browser.info', 443, type=socket.SOCK_STREAM):
+    try:
+        records = socket.getaddrinfo('all.api.radio-browser.info', 443, type=socket.SOCK_STREAM)
+    except OSError:
+        records = ()  # The fallback names may still resolve.
+    for record in records:
         if cancel.is_set():
             raise Cancelled('Request cancelled')
         if time.monotonic() >= deadline:
@@ -38,8 +42,7 @@ def _lookup_mirrors(cancel, deadline):
                 names.add('https://' + name)
         except OSError:
             continue
-    mirrors = sorted(names or ('https://' + name for name in _FALLBACK_MIRRORS
-                               if name.endswith(_MIRROR_SUFFIX)))
+    mirrors = sorted(names or ('https://' + name for name in _FALLBACK_MIRRORS))
     random.shuffle(mirrors)
     return mirrors
 

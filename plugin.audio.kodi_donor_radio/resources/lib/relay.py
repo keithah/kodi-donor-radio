@@ -592,7 +592,9 @@ class _Handler(BaseHTTPRequestHandler):
                 self.wfile.write(tail)
 
         manager = self.server.relay.manager
-        mime = response.headers.get('content-type')
+        def media_type(response):
+            return response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+        mime = media_type(response)
         block = session.source.initial_bytes
         retries = len(_RECONNECT_DELAYS)  # None until this upstream proves stable.
         connected = time.monotonic()
@@ -626,8 +628,11 @@ class _Handler(BaseHTTPRequestHandler):
                 if time.monotonic() - connected >= _RECONNECT_STABLE:
                     retries = 0
                 source = None
-                # A declared length is a finite file, which must not replay.
-                while (splicer is None and 'content-length' not in response.headers
+                # A finite file must not replay: a declared length never reconnects,
+                # and a clean end does only for a stream that announced itself as ICY.
+                live = failure is not None or any(str(name).lower().startswith('icy-')
+                                                  for name in response.headers)
+                while (live and splicer is None and 'content-length' not in response.headers
                        and source is None and retries < len(_RECONNECT_DELAYS)
                        and not _client_gone(self.connection)
                        and not session.cancel.wait(_RECONNECT_DELAYS[retries])):
@@ -646,7 +651,7 @@ class _Handler(BaseHTTPRequestHandler):
                 response.close()
                 response = source.response
                 session.source = source  # Stop must close the live upstream.
-                if response.headers.get('content-type') != mime:
+                if media_type(response) != mime:
                     break
                 self._check_encoding(response)
                 if decoder is not None:
