@@ -1068,6 +1068,27 @@ def test_partner_placeholders_are_filled_or_dropped_never_sent_literally():
     assert 'ip' not in plain and 'user_agent' not in plain
 
 
+def test_percent_placeholder_with_a_hex_looking_name_is_still_a_placeholder():
+    tag = 'https://ads.example/vast?pid=123&ip=%%DEVICE_IP%%&cb=%%CACHEBUSTER%%'
+    query = dict(parse_qsl(urlsplit(build_request(config(tag_url=tag), STATION)[0]).query))
+    assert query['ip'] == '8.8.8.8' and 'cb' not in query and query['pid'] == '123'
+
+
+def test_pre_roll_is_capped_for_five_minutes_even_when_a_seek_stopped_its_beacons():
+    svc, client, clock, events = service(inline('a', '1'))
+    [item] = svc.prepare(STATION, threading.Event())
+    svc.seeked(item['token'])  # Tainted before the first sample: no impression, but it is heard.
+    play(svc, clock, item['token'], 5)
+    svc.finish(item['token'], 'ended')
+    assert beacons(svc, client) == []
+    clock.now += 299
+    assert svc.prepare(STATION, threading.Event()) == []
+    assert events[-1].details['event'] == 'vast_capped'
+    clock.now += 2
+    assert len(svc.prepare(STATION, threading.Event())) == 1
+    svc.close()
+
+
 def test_literal_tag_value_survives_a_placeholder_on_the_same_key():
     url = build_request(config(tag_url=TEST_TAG + '&gdpr={GDPR}&gdpr=1', gdpr='0', consent='abc'), STATION)[0]
     assert parse_qs(urlsplit(url).query)['gdpr'] == ['1'] and 'consent=abc' in url

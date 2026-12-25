@@ -601,11 +601,11 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             while not session.cancel.is_set():
                 if block:
-                    flowing = time.monotonic()
                     audio = decoder.feed(block) if decoder is not None else block
                     if splicer is not None:
                         audio = splicer.feed(audio)
                     if audio:
+                        flowing = time.monotonic()  # Metadata alone is not audio.
                         self.wfile.write(audio)
                 failure = None
                 try:

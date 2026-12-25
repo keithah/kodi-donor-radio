@@ -167,7 +167,8 @@ def build_request(config, station, position='pre'):
     # Macros are filled in the tag itself, before station-derived text is added.
     parts = urlsplit(expand_macros(base))
     # A tag gdpr other than 0 or 1 is dropped so the configured value is sent.
-    raw = parse_qsl(parts.query, keep_blank_values=True)
+    # %%NAME%% becomes {NAME} first: decoding would read a name like %%DEVICE_IP%% as the byte %DE.
+    raw = parse_qsl(re.sub(r'%%(\w+)%%', r'{\1}', parts.query), keep_blank_values=True)
     # A partner tag marks fields for the player to fill as {NAME}; they are
     # filled below from what we know, or dropped, and never sent literally.
     pairs = [(key, value) for key, value in raw
@@ -601,7 +602,7 @@ class NetworkAdService:
         self._closing = threading.Event()
         self.current_selection = None  # Callable: the session manager's selection count.
         self._first = None  # (token, prepared_at) of the newest break.
-        self._last_started = None  # Clock time the last pre-roll began playing.
+        self._last_played = None  # Clock time ad audio last played.
         self._beacons = _Beacons(client, self._emit)
 
     def _emit(self, details):
@@ -637,7 +638,7 @@ class NetworkAdService:
         config = self.config
         if not config.enabled or self._closing.is_set():
             return []
-        if self._last_started is not None and self.clock() - self._last_started < _MIN_AD_INTERVAL:
+        if self._last_played is not None and self.clock() - self._last_played < _MIN_AD_INTERVAL:
             self._emit({'event': 'vast_capped', 'station': station.uuid})
             return []
         cancel = self._closing if cancel is None else _CancelOrStop(cancel, self._closing)
@@ -861,12 +862,13 @@ class NetworkAdService:
                 if position - item.last_position > allowed or position < item.last_position - 1.0:
                     item.tainted = True
             item.last_position, item.last_wall = position, now
+            if position > 0:
+                self._last_played = now  # Counts for the cap even when a seek stops the beacons.
             if item.tainted:
                 return
             item.max_position = max(item.max_position, position)
             if not item.started and position > 0:
                 item.started = True
-                self._last_started = now
                 jobs += self._collect_fire(item, 'impression', position)
                 jobs += self._collect_fire(item, 'start', position)
             if not item.started:

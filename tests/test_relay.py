@@ -1057,6 +1057,23 @@ def test_continuous_does_not_reconnect_short_lived_or_fixed_length_upstream(monk
     assert len(calls) == 1
 
 
+def test_metadata_trickle_does_not_count_as_stable_audio(monkeypatch):
+    class Slow(_Upstream):
+        def read(self, size):
+            if len(self.blocks) == 1:
+                time.sleep(.3)
+            return super().read(size)
+    # Four audio bytes at once, then only an unfinished metadata block after the stable period.
+    first = Slow([b'abcd', b'\x01partial'], **{'icy-metaint': '4'})
+    server, manager, session, calls = _reconnecting_relay(
+        monkeypatch, [first, _Upstream([b'again'])], stable=.15)
+    try:
+        assert request(session.playback_url)[2] == b'abcd'
+    finally:
+        server.close()
+    assert len(calls) == 1
+
+
 def test_stop_interrupts_reconnect_backoff(monkeypatch):
     server, manager, session, calls = _reconnecting_relay(
         monkeypatch, [_Upstream([b'abcd'], **{'icy-name': 'Live'})], delays=(30,) * 5)
