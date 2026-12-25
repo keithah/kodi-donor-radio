@@ -54,9 +54,11 @@ the fixture origin restarts the service and retires existing playback sessions.
 Advertising settings apply to the next station selection without a restart.
 
 Builds before 2026-12-25 used the id `plugin.audio.kodi_donor_radio`. Kodi treats
-the new id as a different add-on: uninstall the old one, and to keep places,
-favorites and history, copy `userdata/addon_data/plugin.audio.kodi_donor_radio/`
-to `userdata/addon_data/plugin.audio.radio/` while Kodi is closed.
+the new id as a different add-on and starts it empty. To keep places, favorites
+and history, first close Kodi and copy the contents of
+`userdata/addon_data/plugin.audio.kodi_donor_radio/` into
+`userdata/addon_data/plugin.audio.radio/`; only then uninstall the old add-on.
+Kodi's own favourites that point at the old `plugin://` address must be added again.
 
 ## Places, favorites, and map
 
