@@ -373,6 +373,7 @@ class DirectoryCacheStore(_Store):
                     items.pop()
 
 
+# pvr.radio, a separate add-on, reads this file: docs/pvr-radio-design.md.
 class PlaceStore(_Store):
     filename, key = 'places.json', 'place_id'
 
@@ -444,6 +445,7 @@ class PlaceStore(_Store):
             self._write([replace(p, radius_km=radius_km) if p.place_id == place_id else p for p in items])
 
 
+# pvr.radio, a separate add-on, reads this file: docs/pvr-radio-design.md.
 class FavoriteStore(_Store):
     filename, key = 'favorites.json', 'station_uuid'
     decode = staticmethod(StationSummary.from_dict)

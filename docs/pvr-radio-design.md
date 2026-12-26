@@ -34,9 +34,10 @@ this repository.
   open rename (pull request 15), then under `addon_data/plugin.audio.kodi_donor_radio/`,
   the id it has in this repository today. Those two files and their
   `schema_version: 1` shape are the whole contract between the add-ons:
-  changing either file's name, location or fields breaks `pvr.radio`. Nothing
-  enforces that contract and this note is its only record; a pointer beside the
-  stores in `radio_ui.py` and a test pinning the shape are still to be added.
+  changing either file's name, location or fields breaks `pvr.radio`. A comment
+  beside the stores in `radio_ui.py` points here, and
+  `test_profile_files_keep_the_shape_pvr_radio_reads` in `tests/test_radio_ui.py`
+  pins the fields `pvr.radio` reads.
 - **Favorites** become a "Favorites" group in the listener's order. The files
   hold no stream or logo addresses, so names, logos and stream addresses come
   from one Radio Browser `stations/byuuid` request per 50 favorites.
@@ -51,7 +52,12 @@ this repository.
 - **Adding and removing.** The listener uses the Python add-on's favorites and
   places as before. `pvr.radio` looks at the two files every 15 seconds and asks
   Kodi to refresh when either changed. With nothing saved, the Radio section is
-  empty.
+  empty. The Python add-on also rewrites `favorites.json` with new content
+  without the listener editing anything: each time a favorite starts playing
+  (its last-played time), and when the Favorites list is first opened in a Kodi
+  run if Radio Browser's details for a favorite, click count included, have
+  changed; each such rewrite makes `pvr.radio` reload its channels from Radio
+  Browser.
 - **Playing.** Kodi gets the station's stream address and plays it itself.
 - **Failures.** If a file is unreadable or Radio Browser does not answer, Kodi
   keeps the channels and groups it already has stored, and `pvr.radio` retries
