@@ -740,3 +740,18 @@ def test_store_writes_when_storage_rejects_chmod(tmp_path, monkeypatch):
     store = m.RecentSearchStore(tmp_path / 'profile')
     store.record('jazz', 'name', '2026-01-01T00:00:00+00:00')
     assert [r.query for r in store.list()] == ['jazz']
+
+
+def test_profile_files_keep_the_shape_pvr_radio_reads(tmp_path):
+    # The separate pvr.radio add-on parses these files: docs/pvr-radio-design.md.
+    m = ui()
+    m.FavoriteStore(tmp_path).add(m.StationSummary('a', 'First'))
+    m.PlaceStore(tmp_path).save('Home', 47.6, -122.3, 25)
+    favorites = json.loads((tmp_path / 'favorites.json').read_text(encoding='utf-8'))
+    places = json.loads((tmp_path / 'places.json').read_text(encoding='utf-8'))
+    for document in (favorites, places):
+        assert set(document) == {'schema_version', 'items'}
+        assert document['schema_version'] == 1
+    assert [item['station_uuid'] for item in favorites['items']] == ['a']
+    assert [(place['name'], place['latitude'], place['longitude'], place['radius_km'])
+            for place in places['items']] == [('Home', 47.6, -122.3, 25)]

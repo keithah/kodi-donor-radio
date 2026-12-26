@@ -222,6 +222,10 @@ These checks are release gates; the current build is not a production ad system.
 See the [monetization roadmap](docs/monetization-roadmap.md) and
 [validation record](docs/testing.md).
 
+The separate `pvr.radio` add-on, which lists favorites and saved places in
+Kodi's Radio section, reads this add-on's `favorites.json` and `places.json`;
+see [the pvr.radio design note](docs/pvr-radio-design.md).
+
 A directory entry is a hint, not proof of codec or protocol support. Broken,
 geo-restricted, certificate-invalid and unavailable stations can fail independently
 of the parser. Continuous streams and rewritten manifests accept the initial
