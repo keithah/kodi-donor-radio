@@ -29,7 +29,7 @@ PLACEMENTS = {'preroll':(0,96),'a':(768,1152),'b_paused':(1536,2304),
               'c':(2688,3072),'d':(5280,5664),'e':(7296,7680)}
 EVENTS = ('impression','start','firstQuartile','midpoint','thirdQuartile','complete')
 DEFAULT_CONTRACT = Path('/private/tmp/kodi-audio-validation-20261027/owned-clock-beacons-validation/acceptance-contract.json')
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'plugin.audio.kodi_donor_radio' / 'resources' / 'lib'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'plugin.audio.radio' / 'resources' / 'lib'))
 from owned_clock import monitor_ready_payload
 
 
@@ -335,7 +335,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,required=True);parser.add_argument('--repo',type=Path,required=True)
     parser.add_argument('--contract',type=Path,default=DEFAULT_CONTRACT)
-    args=parser.parse_args();sys.path.insert(0,str(args.repo/'plugin.audio.kodi_donor_radio/resources/lib'))
+    args=parser.parse_args();sys.path.insert(0,str(args.repo/'plugin.audio.radio/resources/lib'))
     print(json.dumps(generate(args.root,args.contract),indent=2))
 
 

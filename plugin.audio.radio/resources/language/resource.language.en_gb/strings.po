@@ -5,7 +5,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
 msgctxt "#30000"
-msgid "Kodi Donor Radio"
+msgid "Kodi Radio"
 msgstr ""
 
 msgctxt "#30001"
@@ -261,7 +261,7 @@ msgid "Offer setup at the top of the list"
 msgstr ""
 
 msgctxt "#30104"
-msgid "Show a Set up Donor Radio row above your places. Turn off once you are set up."
+msgid "Show a Set up Kodi Radio row above your places. Turn off once you are set up."
 msgstr ""
 
 msgctxt "#30105"
@@ -273,7 +273,7 @@ msgid "Preview a station when you focus it on the map. Turn off on slow connecti
 msgstr ""
 
 msgctxt "#30110"
-msgid "Set up Donor Radio"
+msgid "Set up Kodi Radio"
 msgstr ""
 
 msgctxt "#30111"

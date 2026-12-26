@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[2]/'plugin.audio.kodi_donor_radio/resources/lib'))
+sys.path.insert(0, str(HERE.parents[2]/'plugin.audio.radio/resources/lib'))
 import fixture_beacons as f
 
 class FixtureBeaconTests(unittest.TestCase):

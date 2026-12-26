@@ -5,7 +5,7 @@ import threading
 import time
 
 
-MODULE = Path(__file__).resolve().parents[1] / 'plugin.audio.kodi_donor_radio/resources/lib/playback_arbiter.py'
+MODULE = Path(__file__).resolve().parents[1] / 'plugin.audio.radio/resources/lib/playback_arbiter.py'
 
 
 def load_module():

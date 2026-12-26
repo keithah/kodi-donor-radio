@@ -403,7 +403,7 @@ def test_decoder_probe_reports_counts_before_fixture_validation(monkeypatch, tmp
 def test_kodi_smoke_accepts_only_loopback_relay_media_item():
     from tools.smoke_ad_kodi import _item_matches_expected
 
-    expected = 'plugin://plugin.audio.kodi_donor_radio/?action=play'
+    expected = 'plugin://plugin.audio.radio/?action=play'
     route = 'http://127.0.0.1:8767/media/' + 'a' * 48 + '/' + 'b' * 48 + '.ts'
     assert _item_matches_expected(route, expected)
     assert not _item_matches_expected(expected, expected, previous_file=expected)
@@ -427,8 +427,8 @@ def test_smoke_action_error_preserves_successful_rpc_acceptance():
     ('finite', 'fixture-30049'),
 ])
 def test_kodi_smoke_menu_matches_expected_fixture_id(monkeypatch, source, fixture_id):
-    expected = 'plugin://plugin.audio.kodi_donor_radio/?mode=play_fixture&id=' + fixture_id
-    wrong = 'plugin://plugin.audio.kodi_donor_radio/?mode=play_fixture&id=fixture-30067'
+    expected = 'plugin://plugin.audio.radio/?mode=play_fixture&id=' + fixture_id
+    wrong = 'plugin://plugin.audio.radio/?mode=play_fixture&id=fixture-30067'
     requests = []
     def rpc(method, params, **kwargs):
         requests.append((method, params, kwargs))
@@ -436,7 +436,7 @@ def test_kodi_smoke_menu_matches_expected_fixture_id(monkeypatch, source, fixtur
                           {'file': expected, 'label': 'Expected fixture'}]}
     monkeypatch.setattr(smoke_ad_kodi, 'rpc', rpc)
     assert smoke_ad_kodi._menu_file(9090, source) == (expected, 'Expected fixture')
-    assert requests[0][1]['directory'] == 'plugin://plugin.audio.kodi_donor_radio/?mode=tests'
+    assert requests[0][1]['directory'] == 'plugin://plugin.audio.radio/?mode=tests'
 
 
 def test_kodi_smoke_menu_rejects_unknown_source(monkeypatch):

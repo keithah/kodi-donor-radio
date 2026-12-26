@@ -16,7 +16,7 @@ import zipfile
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] /
-                       'plugin.audio.kodi_donor_radio/resources/lib'))
+                       'plugin.audio.radio/resources/lib'))
 from radio_map import LAND_SOURCE, MAX_LAND_BYTES, MAX_LAND_POINTS, _validated_land_polygons
 
 

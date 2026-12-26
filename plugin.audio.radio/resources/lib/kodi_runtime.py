@@ -41,7 +41,7 @@ STARTUP_TIMEOUT = 5.0
 AD_CREATE_TIMEOUT = 30.0
 NETWORK_AD_TIMEOUT = 35.0
 NETWORK_AD_START_SECONDS = 10.0  # A chained creative that never starts is skipped.
-PLUGIN_ROOT = 'plugin://plugin.audio.kodi_donor_radio/'
+PLUGIN_ROOT = 'plugin://plugin.audio.radio/'
 ADAPTIVE_PREFLIGHT_TIMEOUT = 5.0
 PAGE_SIZE = 50
 GEO_SCAN_PAGES = 4
@@ -218,7 +218,7 @@ def network_ad_settings():
 
 def _is_play_row(path):
     parts = urlsplit(path or '')
-    return (parts.scheme == 'plugin' and parts.netloc == 'plugin.audio.kodi_donor_radio'
+    return (parts.scheme == 'plugin' and parts.netloc == 'plugin.audio.radio'
             and parse_qs(parts.query).get('mode') == ['play'])
 
 
@@ -474,10 +474,10 @@ def _query_text(value):
     return value
 
 
-_SEARCH_PROPERTY = 'kodi_donor_radio.search_pages'
+_SEARCH_PROPERTY = 'kodi_radio.search_pages'
 _SEARCH_BYTES = 512 * 1024
-_FAVORITES_REFRESH_PROPERTY = 'kodi_donor_radio.favorites_refresh'
-_VISIBLE_ROUTE_PROPERTY = 'kodi_donor_radio.visible_route'
+_FAVORITES_REFRESH_PROPERTY = 'kodi_radio.favorites_refresh'
+_VISIBLE_ROUTE_PROPERTY = 'kodi_radio.visible_route'
 
 
 def _visible_route(action):
@@ -1055,7 +1055,7 @@ def _open_map(params, monitor, cancel, base):
         window.cleanup()
 
 
-def _ui_transition(mode, params, monitor, cancel, base='plugin://plugin.audio.kodi_donor_radio'):
+def _ui_transition(mode, params, monitor, cancel, base='plugin://plugin.audio.radio'):
     """Native action routes and the seam used by the shared map window."""
     if mode == 'setup':
         _guided_setup(RadioBrowser(cancel=cancel), monitor, cancel)
@@ -1401,13 +1401,13 @@ def run_plugin(argv):
             needs_setup = False
             home_window = xbmcgui.Window(10000)
             if (xbmcaddon.Addon().getSettingBool('guided_setup') and
-                    not home_window.getProperty('kodi_donor_radio.setup_offered')):
+                    not home_window.getProperty('kodi_radio.setup_offered')):
                 try:
                     needs_setup = not PlaceStore(profile_path()).list()
                 except (OSError, ValueError, TypeError):
                     pass  # The saved-place fallback row below reports this failure.
             if needs_setup:
-                home_window.setProperty('kodi_donor_radio.setup_offered', 'true')
+                home_window.setProperty('kodi_radio.setup_offered', 'true')
                 try:
                     _ui_transition('setup', {}, monitor, cancel, base)
                 except (Cancelled, OSError, ValueError, TypeError):

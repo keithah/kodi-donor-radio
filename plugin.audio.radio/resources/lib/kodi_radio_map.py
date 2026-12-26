@@ -149,7 +149,7 @@ def _valid_origin(route, plugin_base):
         raise ValueError('Invalid map origin')
     parts = urlsplit(route)
     base = urlsplit(plugin_base)
-    if (base.scheme != 'plugin' or base.netloc != 'plugin.audio.kodi_donor_radio' or
+    if (base.scheme != 'plugin' or base.netloc != 'plugin.audio.radio' or
             base.path not in ('', '/') or base.query or base.fragment or
             parts.scheme != 'plugin' or parts.netloc != base.netloc or
             parts.path not in ('', '/') or len(parts.query) > 512 or
@@ -419,7 +419,7 @@ class RadioMapWindow(xbmcgui.WindowXML):
 
     def __init__(self, xml_filename, script_path, default_skin, default_res, is_media,
                  origin_route, selected_uuid, stations, view, preview_enabled,
-                 addon_path, plugin_base='plugin://plugin.audio.kodi_donor_radio',
+                 addon_path, plugin_base='plugin://plugin.audio.radio',
                  execute=None, preview_start=None, preview_stop=None, player_factory=None,
                  timer_factory=None, thread_factory=None, status_message='',
                  playback_arbiter=None, profile_path=None, geometry_path=None):

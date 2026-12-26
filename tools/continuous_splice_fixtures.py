@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 
-_LIB = Path(__file__).resolve().parents[1] / 'plugin.audio.kodi_donor_radio' / 'resources' / 'lib'
+_LIB = Path(__file__).resolve().parents[1] / 'plugin.audio.radio' / 'resources' / 'lib'
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 

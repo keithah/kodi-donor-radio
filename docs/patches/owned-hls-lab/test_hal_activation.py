@@ -23,7 +23,7 @@ class HalActivationTests(unittest.TestCase):
         freeze=json.loads((HERE/'hal-clock-v1/freeze.json').read_text())
         for name,key in (('owned_hal_clock.py','provider_sha256'),('owned_hal_authorization.py','authorization_provider_sha256')):
             # Use known bytes from the repository rather than inventing a digest.
-            source=HERE.parents[2]/'plugin.audio.kodi_donor_radio/resources/lib'/name;target=self.library/name
+            source=HERE.parents[2]/'plugin.audio.radio/resources/lib'/name;target=self.library/name
             target.write_bytes(source.read_bytes())
             self.assertEqual(fixture.file_sha(target),freeze[key])
         self.installed_addon=self.root/'inputstream.ffmpegdirect';self.installed_addon.mkdir()

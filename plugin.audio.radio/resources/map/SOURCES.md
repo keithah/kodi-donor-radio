@@ -25,7 +25,7 @@ standard-library converter against that local ZIP:
 
 ```sh
 curl --fail --location --output /tmp/ne_110m_land-world-map.zip https://naturalearth.s3.amazonaws.com/110m_physical/ne_110m_land.zip
-python3 tools/convert_natural_earth_land.py /tmp/ne_110m_land-world-map.zip plugin.audio.kodi_donor_radio/resources/map/natural_earth_110m_land.json
+python3 tools/convert_natural_earth_land.py /tmp/ne_110m_land-world-map.zip plugin.audio.radio/resources/map/natural_earth_110m_land.json
 ```
 
 The converter itself performs no network requests. It reads only the local ZIP's

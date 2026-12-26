@@ -50,7 +50,7 @@ def test_search_failover_unicode_pagination_and_malformed_isolation():
     assert transport.calls[1][0].startswith('https://two.example/json/stations/search?')
     for call, offset in [(transport.calls[1], '0'), (transport.calls[2], '50')]:
         assert parse_qs(urlsplit(call[0]).query) == {'name': ['Café 音'], 'country': ['France'], 'countryExact': ['true'], 'tag': ['jazz'], 'tagExact': ['true'], 'offset': [offset], 'limit': ['50'], 'hidebroken': ['true'], 'order': ['clickcount'], 'reverse': ['true']}
-        assert call[1]['User-Agent'] == 'kodi-donor-radio/0.1.0'
+        assert call[1]['User-Agent'] == 'kodi-radio/0.1.0'
 
 
 def test_countries_and_tags_are_bounded_and_paginated():
@@ -89,7 +89,7 @@ def test_vote_uses_uuid_endpoint_validates_result_and_never_retries():
     assert len(transport.calls) == 3
     assert all(call[0] == 'https://one.example/json/vote/station-uuid'
                for call in transport.calls)
-    assert all(call[1]['User-Agent'] == 'kodi-donor-radio/0.1.0'
+    assert all(call[1]['User-Agent'] == 'kodi-radio/0.1.0'
                for call in transport.calls)
 
 

@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-sys.path.insert(0, str(ROOT / 'plugin.audio.kodi_donor_radio' / 'resources' / 'lib'))
+sys.path.insert(0, str(ROOT / 'plugin.audio.radio' / 'resources' / 'lib'))
 import continuous_splice_fixtures as F
 import continuous_splice as cs
 from icy import IcyDecoder

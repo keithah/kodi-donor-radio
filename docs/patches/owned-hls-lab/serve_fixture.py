@@ -65,7 +65,7 @@ def main():
     now,clock=make_tracking_clock()
     beacons=None
     if args.owned_beacons:
-        sys.path.insert(0,str(args.repo/'plugin.audio.kodi_donor_radio/resources/lib'))
+        sys.path.insert(0,str(args.repo/'plugin.audio.radio/resources/lib'))
         from fixture_beacons import verify_fixture,BeaconEndpoints,sha
         metadata,proof=verify_fixture(root)
         beacons=BeaconEndpoints(root,proof,now)

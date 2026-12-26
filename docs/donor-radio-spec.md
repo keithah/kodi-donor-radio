@@ -1,4 +1,4 @@
-# Donor Radio — Kodi add-on implementation spec
+# Kodi Radio — Kodi add-on implementation spec
 
 Oct 22, 2026 · @Keith
 
@@ -55,7 +55,7 @@ outside explicitly enabled loopback fixtures.
 ## Review corrections incorporated
 
 - The repo-layout section below now describes the actual
-  `plugin.audio.kodi_donor_radio/` package and distinguishes current modules from
+  `plugin.audio.radio/` package and distinguishes current modules from
   proposed UI modules.
 - The root listing has seven always-present fixed entry types, an optional setup
   row when `offer_setup_row` is enabled, and one row per saved place. Test mode
@@ -78,7 +78,7 @@ These corrections guide the product target; the implementation baseline above re
 
 ## Scope and the two interface modes
 
-Donor Radio is a Kodi music add-on that plays internet radio from the Radio Browser directory, organised around places the listener cares about rather than around genre alone.
+Kodi Radio is a Kodi music add-on that plays internet radio from the Radio Browser directory, organised around places the listener cares about rather than around genre alone.
 
 The product target has **two interface modes**, chosen by a setting; this first slice implements skin mode and the shared map:
 
@@ -99,7 +99,7 @@ Interface and guided setup are **two independent switches**, not one list of com
 | --- | --- | --- | --- | --- |
 | `interface` | enum | `skin` | Interface | Stations appear as ordinary Kodi lists, styled by whatever skin you run. Choose Built-in theme for the full-screen interface with the world map, your places and station artwork. |
 | `guided_setup` | bool | `false` | Guided setup | Pick the cities you care about before you start. You can run this again any time from Settings. |
-| `offer_setup_row` | bool | `true` | Offer setup at the top of the list | Shows a Set up Donor Radio row above your places. Turn off once you are set up. |
+| `offer_setup_row` | bool | `true` | Offer setup at the top of the list | Shows a Set up Kodi Radio row above your places. Turn off once you are set up. |
 | `theme_open_on` | enum | `home` | Open on | Which screen the built-in theme opens on. Only applies in themed mode. |
 | `preview_on_browse` | bool | `true` | Preview stations while browsing | Starts a station as you move onto it. Turn off on slow connections. |
 
@@ -117,7 +117,7 @@ always-present actions. Test mode adds a controlled test streams row at the end.
 
 | Row | Route | Returns | Folder |
 | --- | --- | --- | --- |
-| Set up Donor Radio | `?mode=setup` | Runs the dialog sequence, refreshes the container; shown only when `offer_setup_row` is enabled | No |
+| Set up Kodi Radio | `?mode=setup` | Runs the dialog sequence, refreshes the container; shown only when `offer_setup_row` is enabled | No |
 | *\<each saved place>* | `?mode=place&id=<place_id>` | Stations within that place's radius, sorted by `clickcount` | Yes |
 | Favorites | `?mode=favorites` | Saved stations in user order | Yes |
 | Browse by genre | `?mode=tags` | Tag list, then `?mode=tag&tag=<name>` | Yes |
@@ -271,7 +271,7 @@ Acceptance on the target Kodi version must cover root and nested navigation; D-p
 ## Data — Radio Browser
 
 The implemented client and request-parameter tests are in
-`plugin.audio.kodi_donor_radio/resources/lib/radio_browser.py` and
+`plugin.audio.radio/resources/lib/radio_browser.py` and
 `tests/test_radio_browser.py`. The calls below describe the current implementation
 and distinguish it from product targets that still need backend support.
 
@@ -455,7 +455,7 @@ remain proposed.
 
 ```
 <repository root>/
-  plugin.audio.kodi_donor_radio/   distributable add-on root
+  plugin.audio.radio/   distributable add-on root
     addon.xml                         music plugin + service declarations
     default.py                        plugin:// entry point
     service.py                        Kodi service entry point
@@ -508,4 +508,4 @@ Guided-setup presentation and delivery order were approved for this slice. Live 
 
 ### Source for the designs
 
-Every screen referenced here lives on the Donor Radio design canvas, by the artboard names given in the window inventory. Station names, frequencies and cities in the mockups are real; bitrates, vote counts and genre tallies are illustrative placeholders showing where those fields land.
+Every screen referenced here lives on the Kodi Radio design canvas, by the artboard names given in the window inventory. Station names, frequencies and cities in the mockups are real; bitrates, vote counts and genre tallies are illustrative placeholders showing where those fields land.

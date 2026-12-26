@@ -260,7 +260,7 @@ def main():
     if args.output_backend=='hal_callback_v1':query.update(output_backend=args.output_backend,hal_phase=args.hal_phase)
     def open_action():
         report['open_request_host_ns']=host_ns()
-        rpc('Files.GetDirectory', {'directory':'plugin://plugin.audio.kodi_donor_radio/?'+urlencode(query),'media':'music'},port=args.port)
+        rpc('Files.GetDirectory', {'directory':'plugin://plugin.audio.radio/?'+urlencode(query),'media':'music'},port=args.port)
         report['open_response_host_ns']=host_ns()
         (capture/'kodi-clock-observation.json').write_text(json.dumps(report,indent=2)+'\n')
     try:

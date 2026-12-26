@@ -29,7 +29,7 @@ def main():
  if (root/'metadata.json').exists():raise SystemExit('Validated fixture already exists; use a new output root to preserve evidence')
  ffmpeg=shutil.which('ffmpeg');ffprobe=shutil.which('ffprobe')
  if not(ffmpeg and ffprobe):raise SystemExit('FFmpeg and FFprobe required')
- sys.path.insert(0,str(args.repo/'plugin.audio.kodi_donor_radio/resources/lib'))
+ sys.path.insert(0,str(args.repo/'plugin.audio.radio/resources/lib'))
  from ad_media import extract_adts
  source=root/'encoded-once.aac';nominal=180;commands=[]
  command=[ffmpeg,'-hide_banner','-loglevel','error','-y','-f','lavfi','-i','anoisesrc=sample_rate=48000:duration=180:color=white:amplitude=0.18:seed=20261028','-f','lavfi','-i','anoisesrc=sample_rate=48000:duration=180:color=white:amplitude=0.18:seed=20261029','-filter_complex','[0:a]highpass=f=250,lowpass=f=3500,aformat=sample_fmts=fltp:channel_layouts=mono[l];[1:a]highpass=f=250,lowpass=f=3500,aformat=sample_fmts=fltp:channel_layouts=mono[r];[l][r]amerge=inputs=2[a]','-map','[a]','-c:a','aac','-profile:a','aac_low','-b:a','256k','-ar','48000','-ac','2','-flags','+bitexact','-f','adts',str(source)];commands.append(command);print('Encoding unique180s AAC once',flush=True);run(command)

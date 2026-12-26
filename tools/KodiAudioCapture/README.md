@@ -1,6 +1,6 @@
 # Kodi Audio Capture
 
-A development helper for recording the audio output of one running Kodi build. It saves lossless PCM audio with timing observations for Donor Radio's controlled playback tests. It is separate from the Kodi addon and is not included in addon packages.
+A development helper for recording the audio output of one running Kodi build. It saves lossless PCM audio with timing observations for Kodi Radio's controlled playback tests. It is separate from the Kodi addon and is not included in addon packages.
 
 Runs on macOS 14.2 or later; build with Xcode 26 or later for the macOS 26 SDK declarations used behind runtime availability checks. The helper uses Core Audio process taps, AVFoundation, and temporary IOKit power assertions. It has no external package dependencies.
 

@@ -1,4 +1,4 @@
-# Kodi Donor Radio
+# Kodi Radio
 
 A GPL-2.0-or-later Kodi radio and controlled monetization POC. Search Radio
 Browser, browse countries and tags, save places and favorites, and play supported
@@ -33,12 +33,12 @@ From the repository root:
 ```sh
 python3 -m pytest -q
 python3 tools/package_addon.py --output dist
-python3 tools/check_package.py dist/plugin.audio.kodi_donor_radio-0.1.0.zip
+python3 tools/check_package.py dist/plugin.audio.radio-0.1.0.zip
 ```
 
 `pytest` is a development dependency (`python3 -m pip install pytest` in a local
 virtual environment if needed). Packaging/checking use the standard library.
-The ZIP has one `plugin.audio.kodi_donor_radio/` root. It contains the approved
+The ZIP has one `plugin.audio.radio/` root. It contains the approved
 source, metadata, localization, full GPL v2 license and project-authored geometric
 artwork. Tests, development tools, generated audio, caches and secrets are excluded.
 Fixed ordering, timestamps and mode 0644 produce byte-identical ZIPs for identical
@@ -47,11 +47,18 @@ to the explicit manifest in `tools/check_package.py`.
 
 Copy the ZIP to the Kodi device. In Kodi, enable **Settings → System → Add-ons →
 Unknown sources**, then choose **Add-ons → Install from zip file** and select
-`plugin.audio.kodi_donor_radio-0.1.0.zip`. Find **Kodi Donor Radio** under music
+`plugin.audio.radio-0.1.0.zip`. Find **Kodi Radio** under music
 add-ons. Search or browse, select a station, and use Kodi's normal playback stop
 controls. Keep the bundled service enabled. Changing diagnostics, test mode, or
 the fixture origin restarts the service and retires existing playback sessions.
 Advertising settings apply to the next station selection without a restart.
+
+Builds before 2026-12-25 used the id `plugin.audio.kodi_donor_radio`. Kodi treats
+the new id as a different add-on and starts it empty. To keep places, favorites
+and history, first close Kodi and copy the contents of
+`userdata/addon_data/plugin.audio.kodi_donor_radio/` into
+`userdata/addon_data/plugin.audio.radio/`; only then uninstall the old add-on.
+Kodi's own favourites that point at the old `plugin://` address must be added again.
 
 ## Places, favorites, and map
 
@@ -63,7 +70,7 @@ Radio Browser vote, and does not count as a play. Station routes contain UUIDs;
 playback resolves the current stream through the relay. Favorites retain safe
 display metadata and the last deliberate-play time.
 
-Choose **Set up Donor Radio** from the root, or **Run setup** in Settings. Native dialogs ask
+Choose **Set up Kodi Radio** from the root, or **Run setup** in Settings. Native dialogs ask
 for a country before browsing its bounded station scan or searching for a place
 within that country, then offer a radius
 of 10, 25, 60, 100, or 250 miles. Save one or more places at the final confirmation;
@@ -156,7 +163,7 @@ or dropped. When the tag asks for them, `ip` (same rule as `X-Device-IP`) and
 | `publisher_name` | Setting, else the station name |
 | `publisher_domain`, `content_categories`, `blocked_categories`, `store_url`, `schain` | Settings, when set |
 | `maxAds`, `duration` | Settings (1-5 ads; break seconds × 1000, omitted when 0) |
-| `bundle_id` | `plugin.audio.kodi_donor_radio` |
+| `bundle_id` | `plugin.audio.radio` |
 | `gdpr`, `consent` | GDPR setting (Unknown omits); the setting's consent only when GDPR applies. A `gdpr` of `0` or `1` or a `consent` already in the tag is sent as written, so changing the setting does not remove it (edit the tag instead); any other tag `gdpr` value is dropped and the setting's value is sent |
 
 Kodi has no advertising ID, so `maid` is not sent.
@@ -232,7 +239,7 @@ Supported HLS syntax is defined by
 
 Diagnostics default off. Enable **Diagnostic logging** in addon settings to write
 sanitized JSON lines to
-`special://profile/addon_data/plugin.audio.kodi_donor_radio/events.jsonl` and
+`special://profile/addon_data/plugin.audio.radio/events.jsonl` and
 Kodi's debug logger. Local files rotate at 1 MiB with two backups; evidence fields
 are bounded to 2,048 bytes. The service descriptor in that profile is transient
 control state and must not be shared. Event logs suppress URL query strings,
@@ -303,7 +310,7 @@ media, cue coverage, advertisement presence or absence, paid demand, or revenue.
 
 Project-authored source, tools, tests, synthetic tone generation and the radio
 icon/fanart are licensed under GPL-2.0-or-later. The complete GPL version 2 text is
-in [LICENSE.txt](plugin.audio.kodi_donor_radio/LICENSE.txt); you may choose any later
+in [LICENSE.txt](plugin.audio.radio/LICENSE.txt); you may choose any later
 GPL version. Artwork is original geometry with no third-party imagery, fonts or
 Kodi logo. Radio Browser entries and third-party streams retain their respective
 rights; this license does not relicense station content.
